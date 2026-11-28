@@ -65,6 +65,28 @@ public final class MegaPublicFileTest {
         assertEquals(link(key), LinkParser.firstSupportedMediaLink(link(key)));
     }
 
+    @Test public void parsesTheReportedMegaShareLink() throws Exception {
+        final String reported = "https://mega.nz/file/KvwhgIzD"
+                + "#GERsFfnLenwbNrct0ALkJ1Kf38DS4aHSGiKGGU_id1U";
+        assertTrue(MegaPublicFile.isMegaUrl(reported));
+        final MegaPublicFile.Link parsed = MegaPublicFile.parse(reported);
+        assertEquals("KvwhgIzD", parsed.handle);
+        assertEquals(32, parsed.fullKey.length);
+    }
+
+    @Test public void normalizesMegaShareKeyCopiedAcrossLineBreaks() throws Exception {
+        final String expected = link(defaultKey());
+        final String splitHandleAndKey = "https://mega.nz/file/AbCdEf12\\n#"
+                + encoded(defaultKey());
+        final String splitInsideKey = "https://mega.nz/file/AbCdEf12#"
+                + encoded(defaultKey()).substring(0, 18) + "\\n"
+                + encoded(defaultKey()).substring(18);
+        assertEquals(expected, MegaPublicFile.normalizeShareUrl(splitHandleAndKey));
+        assertEquals(expected, MegaPublicFile.normalizeShareUrl(splitInsideKey));
+        assertEquals(expected, LinkParser.firstSupportedMediaLink(
+                "MEGA share:\\n" + splitHandleAndKey));
+    }
+
     @Test public void decodesEncryptedAttributesAndVideoMetadataOffline() throws Exception {
         final byte[] full = defaultKey();
         final MegaPublicFile.Key secret = MegaPublicFile.key(full);

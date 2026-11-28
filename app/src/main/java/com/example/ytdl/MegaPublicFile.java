@@ -44,6 +44,11 @@ final class MegaPublicFile {
     private static final String API = "https://g.api.mega.co.nz/cs";
     private static final AtomicLong API_SEQUENCE = new AtomicLong(System.currentTimeMillis());
 
+    // Rejoin the handle and key when Android clipboard text inserts line breaks
+    // or wraps the 43-character fragment key.
+    private static final java.util.regex.Pattern SHARE_LINK = java.util.regex.Pattern.compile(
+            "(?i)(https://(?:www\\.)?mega\\.(?:nz|co\\.nz)/file/[A-Za-z0-9_-]{8,12})\\s*#\\s*([A-Za-z0-9_-](?:\\s*[A-Za-z0-9_-]){42})");
+
     private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
             .dns(new PublicDns())
             .followSslRedirects(false)
@@ -80,11 +85,30 @@ final class MegaPublicFile {
 
     private MegaPublicFile() {}
 
+    /** Normalize a MEGA share URL without changing its file handle or key. */
+    static String normalizeShareUrl(String input) {
+        if (input == null) return null;
+        final String trimmed = input.trim();
+        final java.util.regex.Matcher matcher = SHARE_LINK.matcher(trimmed);
+        if (matcher.matches()) {
+            return matcher.group(1) + "#" + matcher.group(2).replaceAll("\\s+", "");
+        }
+        return trimmed;
+    }
+
+    /** Extract a complete MEGA file URL from copied text with surrounding labels. */
+    static String findShareUrl(String input) {
+        if (input == null) return null;
+        final java.util.regex.Matcher matcher = SHARE_LINK.matcher(input);
+        if (!matcher.find()) return null;
+        return matcher.group(1) + "#" + matcher.group(2).replaceAll("\\s+", "");
+    }
+
     /** Only MEGA's public share hosts, never similar-looking subdomains. */
     static boolean isMegaUrl(String input) {
         if (input == null) return false;
         try {
-            final URI url = new URI(input.trim());
+            final URI url = new URI(normalizeShareUrl(input));
             if (!"https".equalsIgnoreCase(url.getScheme())
                     || url.getRawUserInfo() != null
                     || url.getPort() != -1 || url.getHost() == null) return false;
@@ -97,6 +121,7 @@ final class MegaPublicFile {
     }
 
     static Link parse(String input) throws IOException {
+        input = normalizeShareUrl(input);
         if (!isMegaUrl(input)) throw new IOException("Use a public HTTPS MEGA file link");
         final URI uri;
         try { uri = new URI(input.trim()); }
@@ -159,7 +184,12 @@ final class MegaPublicFile {
                 throw new IOException("MEGA metadata response is too large");
             }
             final JSONArray array = new JSONArray(new String(bytes, StandardCharsets.UTF_8));
-            if (array.length() < 1 || !(array.opt(0) instanceof JSONObject)) {
+            if (array.length() < 1) {
+                throw new IOException("MEGA returned an empty public metadata response");
+            }
+            if (!(array.opt(0) instanceof JSONObject)) {
+                final int apiError = array.optInt(0, 0);
+                if (apiError < 0) throw new IOException("MEGA API error " + apiError);
                 throw new IOException("MEGA public file is unavailable or over quota");
             }
             return parseResponse(link, array.getJSONObject(0));

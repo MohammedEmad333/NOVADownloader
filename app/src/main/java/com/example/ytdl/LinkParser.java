@@ -14,7 +14,13 @@ final class LinkParser {
 
     static String firstSupportedMediaLink(final String value) {
         if (value == null) return null;
+        final String megaLink = MegaPublicFile.findShareUrl(value);
+        if (megaLink != null) return megaLink;
+
         final String trimmed = value.trim();
+        if (MegaPublicFile.isMegaUrl(trimmed)) {
+            return MegaPublicFile.normalizeShareUrl(trimmed);
+        }
         if (isSupportedMediaLink(trimmed)) return trimmed;
 
         final Matcher matcher = URL_IN_TEXT.matcher(value);
@@ -41,6 +47,14 @@ final class LinkParser {
 
     private static boolean isSupportedMediaLink(final String value) {
         if (!(value.startsWith("http://") || value.startsWith("https://"))) return false;
+        if (MegaPublicFile.isMegaUrl(value)) {
+            try {
+                MegaPublicFile.parse(value);
+                return true;
+            } catch (java.io.IOException invalid) {
+                return false;
+            }
+        }
         if (Spotify.isSpotifyUrl(value) || TwitterVideo.isPostUrl(value)) return true;
         try {
             if (ServiceList.YouTube.getLinkTypeByUrl(value) != StreamingService.LinkType.NONE) {
