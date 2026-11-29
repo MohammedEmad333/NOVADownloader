@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -199,7 +200,7 @@ final class MegaPublicFile {
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("MEGA metadata is unavailable (HTTP " + response.code() + ")");
             }
-            final byte[] bytes = response.body().source().readByteArray(MAX_API_BYTES + 1L);
+            final byte[] bytes = readBounded(response.body().byteStream(), MAX_API_BYTES);
             if (bytes.length > MAX_API_BYTES) {
                 throw new IOException("MEGA metadata response is too large");
             }
@@ -216,6 +217,30 @@ final class MegaPublicFile {
         } catch (JSONException badResponse) {
             throw new IOException("MEGA returned invalid public metadata", badResponse);
         }
+    }
+
+    /**
+     * Read up to limit + 1 bytes without requiring the stream to contain the
+     * entire limit. Okio Source.readByteArray(byteCount) is an exact-length
+     * read and throws EOFException for normal shorter MEGA JSON responses.
+     */
+    static byte[] readBounded(InputStream input, int limit) throws IOException {
+        if (input == null) throw new IOException("MEGA metadata response body is empty");
+        if (limit < 0) throw new IllegalArgumentException("limit must not be negative");
+        final ByteArrayOutputStream output = new ByteArrayOutputStream(
+                Math.min(limit + 1, 8192));
+        final byte[] buffer = new byte[8192];
+        int total = 0;
+        while (total <= limit) {
+            final int wanted = Math.min(buffer.length, limit + 1 - total);
+            if (wanted <= 0) break;
+            final int count = input.read(buffer, 0, wanted);
+            if (count < 0) break;
+            if (count == 0) continue;
+            output.write(buffer, 0, count);
+            total += count;
+        }
+        return output.toByteArray();
     }
 
     /** Separated for offline API/crypto fixtures, without real share links. */

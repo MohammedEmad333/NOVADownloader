@@ -8,6 +8,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -63,6 +64,29 @@ public final class MegaPublicFileTest {
             } catch (java.io.IOException expected) { /* fail closed */ }
         }
         assertEquals(link(key), LinkParser.firstSupportedMediaLink(link(key)));
+    }
+
+    @Test public void boundedMetadataReadAcceptsNormalShortJsonResponse() throws Exception {
+        final byte[] json = "[{\"g\":\"https://gfs.mega.nz/file\",\"s\":123,\"at\":\"abc\"}]"
+                .getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(json, MegaPublicFile.readBounded(
+                new ByteArrayInputStream(json), 64 * 1024));
+    }
+
+    @Test public void boundedMetadataReadStopsAtLimitPlusOne() throws Exception {
+        final byte[] oversized = new byte[64 * 1024 + 4096];
+        Arrays.fill(oversized, (byte) 'x');
+        final byte[] read = MegaPublicFile.readBounded(
+                new ByteArrayInputStream(oversized), 64 * 1024);
+        assertEquals(64 * 1024 + 1, read.length);
+    }
+
+    @Test public void boundedMetadataReadHandlesEmptyAndExactLimitResponses() throws Exception {
+        assertEquals(0, MegaPublicFile.readBounded(
+                new ByteArrayInputStream(new byte[0]), 16).length);
+        final byte[] exact = new byte[16];
+        assertEquals(16, MegaPublicFile.readBounded(
+                new ByteArrayInputStream(exact), 16).length);
     }
 
     @Test public void megaApiSequenceMatchesUnsigned32BitProtocolRange() {
