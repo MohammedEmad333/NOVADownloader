@@ -76,15 +76,15 @@ public final class MegaPublicFileTest {
 
     @Test public void normalizesMegaShareKeyCopiedAcrossLineBreaks() throws Exception {
         final String expected = link(defaultKey());
-        final String splitHandleAndKey = "https://mega.nz/file/AbCdEf12\\n#"
+        final String splitHandleAndKey = "https://mega.nz/file/AbCdEf12\n#"
                 + encoded(defaultKey());
         final String splitInsideKey = "https://mega.nz/file/AbCdEf12#"
-                + encoded(defaultKey()).substring(0, 18) + "\\n"
+                + encoded(defaultKey()).substring(0, 18) + "\n"
                 + encoded(defaultKey()).substring(18);
         assertEquals(expected, MegaPublicFile.normalizeShareUrl(splitHandleAndKey));
         assertEquals(expected, MegaPublicFile.normalizeShareUrl(splitInsideKey));
         assertEquals(expected, LinkParser.firstSupportedMediaLink(
-                "MEGA share:\\n" + splitHandleAndKey));
+                "MEGA share:\n" + splitHandleAndKey));
     }
 
     @Test public void decodesEncryptedAttributesAndVideoMetadataOffline() throws Exception {
