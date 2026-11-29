@@ -399,15 +399,30 @@ final class MegaPublicFile {
         }
     }
 
-    private static String safeDownloadUrl(String input) throws IOException {
+    /**
+     * Match NOVA Telegram's MEGA CDN policy: accept MEGA-owned CDN hosts,
+     * upgrade HTTP endpoints to HTTPS, and reject userinfo, fragments and
+     * unexpected ports before the public-DNS check runs.
+     */
+    static String safeDownloadUrl(String input) throws IOException {
         try {
             final URI url = new URI(input);
-            if (!"https".equalsIgnoreCase(url.getScheme())
-                    || url.getHost() == null || url.getRawUserInfo() != null
-                    || url.getRawFragment() != null || url.getPort() == 0) {
+            String host = url.getHost();
+            if (host == null) throw new IOException("Invalid secure MEGA download URL");
+            host = host.toLowerCase(Locale.ROOT);
+            while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+            final boolean megaHost = host.equals("mega.nz") || host.endsWith(".mega.nz")
+                    || host.equals("mega.co.nz") || host.endsWith(".mega.co.nz");
+            final String scheme = url.getScheme();
+            if ((! "https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
+                    || !megaHost || url.getRawUserInfo() != null
+                    || url.getRawFragment() != null
+                    || (url.getPort() != -1 && url.getPort() != 80 && url.getPort() != 443)
+                    || url.getRawPath() == null || !url.getRawPath().startsWith("/")) {
                 throw new IOException("Invalid secure MEGA download URL");
             }
-            return url.toASCIIString();
+            return new URI("https", null, host, -1, url.getPath(), url.getQuery(), null)
+                    .toASCIIString();
         } catch (java.net.URISyntaxException bad) {
             throw new IOException("Invalid secure MEGA download URL");
         }
