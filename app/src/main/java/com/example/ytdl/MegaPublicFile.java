@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.crypto.Cipher;
@@ -42,7 +43,19 @@ final class MegaPublicFile {
     private static final int TRANSFER_CHUNK = 1024 * 1024;
     private static final long STORAGE_RESERVE = 32L * 1024 * 1024;
     private static final String API = "https://g.api.mega.co.nz/cs";
-    private static final AtomicLong API_SEQUENCE = new AtomicLong(System.currentTimeMillis());
+    // mega.py uses a random unsigned 32-bit request sequence for MEGA's RPC id.
+    // Keep Android in the same range instead of sending a 13-digit wall-clock value.
+    private static final long API_SEQUENCE_MASK = 0xffff_ffffL;
+    private static final AtomicLong API_SEQUENCE =
+            new AtomicLong(ThreadLocalRandom.current().nextLong(1L << 32));
+
+    static long nextApiSequence(long current) {
+        return (current + 1L) & API_SEQUENCE_MASK;
+    }
+
+    private static long nextApiRequestId() {
+        return API_SEQUENCE.getAndUpdate(MegaPublicFile::nextApiSequence);
+    }
 
     // Rejoin the handle and key when Android clipboard text inserts line breaks
     // or wraps the 43-character fragment key.
@@ -104,11 +117,18 @@ final class MegaPublicFile {
         return matcher.group(1) + "#" + matcher.group(2).replaceAll("\\s+", "");
     }
 
+    /** Extract a complete MEGA share URL from text, or normalize a direct URL. */
+    static String canonicalShareUrl(String input) {
+        if (input == null) return null;
+        final String extracted = findShareUrl(input);
+        return extracted == null ? normalizeShareUrl(input) : extracted;
+    }
+
     /** Only MEGA's public share hosts, never similar-looking subdomains. */
     static boolean isMegaUrl(String input) {
         if (input == null) return false;
         try {
-            final URI url = new URI(normalizeShareUrl(input));
+            final URI url = new URI(canonicalShareUrl(input));
             if (!"https".equalsIgnoreCase(url.getScheme())
                     || url.getRawUserInfo() != null
                     || url.getPort() != -1 || url.getHost() == null) return false;
@@ -121,7 +141,7 @@ final class MegaPublicFile {
     }
 
     static Link parse(String input) throws IOException {
-        input = normalizeShareUrl(input);
+        input = canonicalShareUrl(input);
         if (!isMegaUrl(input)) throw new IOException("Use a public HTTPS MEGA file link");
         final URI uri;
         try { uri = new URI(input.trim()); }
@@ -173,7 +193,7 @@ final class MegaPublicFile {
         final RequestBody body = RequestBody.create(json,
                 MediaType.parse("application/json; charset=utf-8"));
         final Request request = new Request.Builder()
-                .url(API + "?id=" + API_SEQUENCE.incrementAndGet())
+                .url(API + "?id=" + nextApiRequestId())
                 .post(body).build();
         try (Response response = HTTP.newCall(request).execute()) {
             if (!response.isSuccessful() || response.body() == null) {
