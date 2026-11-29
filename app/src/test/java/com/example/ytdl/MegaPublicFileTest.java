@@ -146,6 +146,8 @@ public final class MegaPublicFileTest {
                 MegaPublicFile.safeDownloadUrl("https://gfs.mega.nz/file/path"));
         assertEquals("https://mega.co.nz/file/path",
                 MegaPublicFile.safeDownloadUrl("http://mega.co.nz:80/file/path"));
+        assertEquals("https://gfs.mega.nz/file/a%2Fb?token=a%2Bb",
+                MegaPublicFile.safeDownloadUrl("http://gfs.mega.nz/file/a%2Fb?token=a%2Bb"));
         for (String invalid : new String[]{
                 "http://example.com/file",
                 "https://mega.co.nz.evil.test/file",

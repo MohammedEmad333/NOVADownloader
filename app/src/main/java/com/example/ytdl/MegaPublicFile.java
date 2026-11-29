@@ -421,8 +421,9 @@ final class MegaPublicFile {
                     || url.getRawPath() == null || !url.getRawPath().startsWith("/")) {
                 throw new IOException("Invalid secure MEGA download URL");
             }
-            return new URI("https", null, host, -1, url.getPath(), url.getQuery(), null)
-                    .toASCIIString();
+            final String normalized = "https://" + host + url.getRawPath()
+                    + (url.getRawQuery() == null ? "" : "?" + url.getRawQuery());
+            return new URI(normalized).toASCIIString();
         } catch (java.net.URISyntaxException bad) {
             throw new IOException("Invalid secure MEGA download URL");
         }
