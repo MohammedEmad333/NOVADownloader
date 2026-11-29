@@ -150,6 +150,20 @@ download on a real Android 10+ device, including quota failures, multi-chunk
 data, pause/resume, large files, network loss, file playback and update from
 the last public release. No credentials or private folders are supported.
 
+### 2.7.1 — MEGA preview diagnostics (patch development slice)
+
+**Implemented:**
+- Use an unsigned 32-bit MEGA RPC request sequence, matching the Telegram
+  bot's request-ID range rather than a wall-clock-sized identifier.
+- Canonicalize pasted MEGA share links before routing to metadata inspection.
+- Show bounded, sanitized MEGA-specific error details without exposing signed
+  API/CDN URLs or credentials.
+- Add regression tests for sequence rollover, pasted-link normalization and
+  diagnostic redaction.
+
+**Release gate:** CI plus real-device preview and download testing of a
+permitted public MEGA video. CI does not prove MEGA live interoperability.
+
 ### 2.7.0 — Video-page extraction and public HLS VOD (development slice)
 
 **Goal:** Accept the watch-page URL and discover the public video source instead

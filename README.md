@@ -5,6 +5,19 @@
 - Debug APKs and unsigned APKs are for testing only. They are not official releases.
 - A release is published only after the signed APK passes the physical-device acceptance checklist in [docs/RELEASE_2_3_0.md](docs/RELEASE_2_3_0.md).
 
+## NOVA 2.7.1 development: MEGA preview diagnostics
+
+- Align MEGA RPC request IDs with the unsigned 32-bit sequence used by the
+  Telegram bot implementation.
+- Canonicalize complete MEGA share links from pasted text before preview and
+  error classification; keep the file key local to the device.
+- Replace the generic MEGA preview failure with a bounded, sanitized reason
+  that removes URLs and control characters from diagnostics.
+- Add regression tests for request-ID rollover, pasted-link normalization and
+  diagnostic redaction. Physical-device MEGA download verification remains open.
+- Version **2.7.1 (code 38)** is a development iteration pending Android device
+  acceptance; it is not yet a public release.
+
 ## NOVA 2.7.0 development: video pages and public HLS
 
 - Paste a public watch-page URL in Explore. NOVA checks supported NewPipe
@@ -27,7 +40,7 @@
   require a supported extractor adapter or a different safe implementation.
 - Public-page inspection is bounded, HTTPS-only for HLS, rejects local/private
   network destinations and never executes page JavaScript.
-- Version **2.7.0 (code 37)** is a development iteration. Test representative
+- Version **2.7.0 (code 37)** is the base development iteration. Test representative
   permitted pages on Android 10+ before considering a public release.
 
 ## NOVA 2.6.0 development: public MEGA video files
