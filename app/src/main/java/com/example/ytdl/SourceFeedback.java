@@ -7,11 +7,23 @@ import java.util.Locale;
 final class SourceFeedback {
     private SourceFeedback() {}
 
+    private static String safeMegaDiagnostic(Exception error) {
+        if (error == null) return "Unknown MEGA error";
+        String detail = error.getMessage();
+        if (detail == null || detail.trim().isEmpty()) {
+            detail = error.getClass().getSimpleName();
+        }
+        detail = detail.replaceAll("(?i)https?://\\\\S+", "[URL]")
+                .replaceAll("[\\\\p{Cntrl}]+", " ").trim();
+        if (detail.length() > 120) detail = detail.substring(0, 120);
+        return detail.isEmpty() ? "Unknown MEGA error" : detail;
+    }
+
     static String message(Context context, String input, Exception error) {
         final String raw = error == null || error.getMessage() == null ? ""
                 : error.getMessage().toLowerCase(Locale.ROOT);
         final boolean isX = TwitterVideo.isPostUrl(input);
-        final boolean isMega = MegaPublicFile.isMegaUrl(input);
+        final boolean isMega = MegaPublicFile.isMegaUrl(MegaPublicFile.canonicalShareUrl(input));
         if (isMega && (raw.contains("missing its decryption key")
                 || raw.contains("invalid mega") || raw.contains("wrong mega file key")
                 || raw.contains("invalid mega file attributes")
@@ -59,6 +71,12 @@ final class SourceFeedback {
             return NovaPreferences.text(context,
                     "The public X video service could not respond. Retry later.",
                     "تعذّر الاتصال بخدمة فيديو إكس العامة. أعد المحاولة لاحقًا.");
+        }
+        if (isMega) {
+            final String detail = safeMegaDiagnostic(error);
+            return NovaPreferences.text(context,
+                    "MEGA could not read this public file: " + detail,
+                    "تعذّرت قراءة الملف العام من MEGA: " + detail);
         }
         return NovaPreferences.text(context,
                 "Could not read this link or search. Check it and try again.",

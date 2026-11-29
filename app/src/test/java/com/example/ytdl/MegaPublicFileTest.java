@@ -65,6 +65,21 @@ public final class MegaPublicFileTest {
         assertEquals(link(key), LinkParser.firstSupportedMediaLink(link(key)));
     }
 
+    @Test public void megaApiSequenceMatchesUnsigned32BitProtocolRange() {
+        assertEquals(1L, MegaPublicFile.nextApiSequence(0L));
+        assertEquals(0x12345679L, MegaPublicFile.nextApiSequence(0x12345678L));
+        assertEquals(0L, MegaPublicFile.nextApiSequence(0xffff_ffffL));
+        assertTrue(MegaPublicFile.nextApiSequence(0xffff_fffeL) <= 0xffff_ffffL);
+    }
+
+    @Test public void canonicalShareUrlExtractsMultilineLinkFromSurroundingText() {
+        final String expected = "https://mega.nz/file/KvwhgIzD"
+                + "#GERsFfnLenwbNrct0ALkJ1Kf38DS4aHSGiKGGU_id1U";
+        final String pasted = "Shared from MEGA:\\n" + expected + "\\nOpen in browser";
+        assertEquals(expected, MegaPublicFile.canonicalShareUrl(pasted));
+        assertTrue(MegaPublicFile.isMegaUrl(pasted));
+    }
+
     @Test public void parsesTheReportedMegaShareLink() throws Exception {
         final String reported = "https://mega.nz/file/KvwhgIzD"
                 + "#GERsFfnLenwbNrct0ALkJ1Kf38DS4aHSGiKGGU_id1U";

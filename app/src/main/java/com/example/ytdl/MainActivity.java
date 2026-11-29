@@ -818,11 +818,12 @@ public class MainActivity extends Activity {
         status.setText("Fetching…");
         executor.execute(() -> {
             try {
-                if (MegaPublicFile.isMegaUrl(input)) {
-                    final MegaPublicFile.Info file = MegaPublicFile.inspect(input);
+                final String megaInput = MegaPublicFile.canonicalShareUrl(input);
+                if (MegaPublicFile.isMegaUrl(megaInput)) {
+                    final MegaPublicFile.Info file = MegaPublicFile.inspect(megaInput);
                     main.post(() -> {
                         if (!searchLoadGate.isCurrent(generation)) return;
-                        pageUrl = input;
+                        pageUrl = megaInput;
                         showMegaFile(file);
                     });
                     return;
