@@ -13,10 +13,17 @@ final class SourceFeedback {
         final boolean isX = TwitterVideo.isPostUrl(input);
         final boolean isMega = MegaPublicFile.isMegaUrl(input);
         if (isMega && (raw.contains("missing its decryption key")
-                || raw.contains("invalid mega") || raw.contains("wrong mega file key"))) {
+                || raw.contains("invalid mega") || raw.contains("wrong mega file key")
+                || raw.contains("invalid mega file attributes")
+                || raw.contains("unable to decrypt mega file metadata"))) {
             return NovaPreferences.text(context,
                     "This MEGA link has an invalid or missing file key.",
                     "مفتاح ملف MEGA مفقود أو غير صالح.");
+        }
+        if (isMega && raw.contains("mega api error")) {
+            return NovaPreferences.text(context,
+                    "MEGA rejected the public metadata request. The share may be unavailable or temporarily rate-limited; retry later.",
+                    "رفضت MEGA طلب بيانات المشاركة العامة. قد تكون المشاركة غير متاحة أو توجد قيود مؤقتة؛ حاول لاحقًا.");
         }
         if (isMega && (raw.contains("quota") || raw.contains("509")
                 || raw.contains("over quota"))) {
