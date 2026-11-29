@@ -138,6 +138,31 @@ public final class MegaPublicFileTest {
         } catch (java.io.IOException expected) { /* fail closed */ }
     }
 
+    @Test public void normalizesMegaCdnUrlsLikeTelegramBot() throws Exception {
+        assertEquals("https://gfs123.userstorage.mega.co.nz/file/path?token=abc",
+                MegaPublicFile.safeDownloadUrl(
+                        "http://gfs123.userstorage.mega.co.nz/file/path?token=abc"));
+        assertEquals("https://gfs.mega.nz/file/path",
+                MegaPublicFile.safeDownloadUrl("https://gfs.mega.nz/file/path"));
+        assertEquals("https://mega.co.nz/file/path",
+                MegaPublicFile.safeDownloadUrl("http://mega.co.nz:80/file/path"));
+        assertEquals("https://gfs.mega.nz/file/a%2Fb?token=a%2Bb",
+                MegaPublicFile.safeDownloadUrl("http://gfs.mega.nz/file/a%2Fb?token=a%2Bb"));
+        for (String invalid : new String[]{
+                "http://example.com/file",
+                "https://mega.co.nz.evil.test/file",
+                "https://user@mega.co.nz/file",
+                "https://gfs.mega.co.nz:444/file",
+                "https://gfs.mega.co.nz/file#fragment",
+                "ftp://gfs.mega.co.nz/file",
+                "https://127.0.0.1/file"}) {
+            try {
+                MegaPublicFile.safeDownloadUrl(invalid);
+                fail("Accepted unsafe MEGA CDN URL: " + invalid);
+            } catch (java.io.IOException expected) { /* fail closed */ }
+        }
+    }
+
     @Test public void decryptsAndAuthenticatesSyntheticEncryptedVideo() throws Exception {
         // A local fixture, NOT a third-party file. File-MAC is independently
         // assembled using AES-CBC chunk chains, then encoded in the link key.
