@@ -27,6 +27,20 @@ public final class SourceFeedbackTest {
                 new IOException("secret=https://api.invalid?token=abc")).contains("token"));
     }
 
+    @Test public void megaDiagnosticsRedactSignedUrlsAndControlCharacters() {
+        final String safe = SourceFeedback.safeMegaDiagnostic(new IOException(
+                "HTTP 403 https://g.api.mega.co.nz/cs?id=123&token=secret\\nretry"));
+        assertEquals("HTTP 403 [URL] retry", safe);
+        assertFalse(safe.contains("secret"));
+        assertFalse(safe.contains("g.api.mega.co.nz"));
+    }
+
+    @Test public void megaDiagnosticsAreBounded() {
+        final String safe = SourceFeedback.safeMegaDiagnostic(
+                new IOException("x".repeat(200)));
+        assertEquals(120, safe.length());
+    }
+
     @Test public void supportsArabicFeedback() {
         final android.content.SharedPreferences prefs =
                 context.getSharedPreferences("nova_preferences", Context.MODE_PRIVATE);

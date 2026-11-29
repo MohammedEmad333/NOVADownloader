@@ -7,14 +7,14 @@ import java.util.Locale;
 final class SourceFeedback {
     private SourceFeedback() {}
 
-    private static String safeMegaDiagnostic(Exception error) {
+    static String safeMegaDiagnostic(Exception error) {
         if (error == null) return "Unknown MEGA error";
         String detail = error.getMessage();
         if (detail == null || detail.trim().isEmpty()) {
             detail = error.getClass().getSimpleName();
         }
-        detail = detail.replaceAll("(?i)https?://\\\\S+", "[URL]")
-                .replaceAll("[\\\\p{Cntrl}]+", " ").trim();
+        detail = detail.replaceAll("(?i)https?://\\S+", "[URL]")
+                .replaceAll("[\\p{Cntrl}]+", " ").trim();
         if (detail.length() > 120) detail = detail.substring(0, 120);
         return detail.isEmpty() ? "Unknown MEGA error" : detail;
     }

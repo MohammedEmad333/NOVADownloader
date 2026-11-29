@@ -75,7 +75,7 @@ public final class MegaPublicFileTest {
     @Test public void canonicalShareUrlExtractsMultilineLinkFromSurroundingText() {
         final String expected = "https://mega.nz/file/KvwhgIzD"
                 + "#GERsFfnLenwbNrct0ALkJ1Kf38DS4aHSGiKGGU_id1U";
-        final String pasted = "Shared from MEGA:\\n" + expected + "\\nOpen in browser";
+        final String pasted = "Shared from MEGA:\n" + expected + "\nOpen in browser";
         assertEquals(expected, MegaPublicFile.canonicalShareUrl(pasted));
         assertTrue(MegaPublicFile.isMegaUrl(pasted));
     }
