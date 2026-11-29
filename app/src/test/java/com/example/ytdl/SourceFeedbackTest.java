@@ -29,7 +29,7 @@ public final class SourceFeedbackTest {
 
     @Test public void megaDiagnosticsRedactSignedUrlsAndControlCharacters() {
         final String safe = SourceFeedback.safeMegaDiagnostic(new IOException(
-                "HTTP 403 https://g.api.mega.co.nz/cs?id=123&token=secret\\nretry"));
+                "HTTP 403 https://g.api.mega.co.nz/cs?id=123&token=secret\nretry"));
         assertEquals("HTTP 403 [URL] retry", safe);
         assertFalse(safe.contains("secret"));
         assertFalse(safe.contains("g.api.mega.co.nz"));
