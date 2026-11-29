@@ -150,6 +150,20 @@ download on a real Android 10+ device, including quota failures, multi-chunk
 data, pause/resume, large files, network loss, file playback and update from
 the last public release. No credentials or private folders are supported.
 
+### 2.7.2 — MEGA metadata EOF fix (patch development slice)
+
+**Implemented:**
+- Replace the exact-length Okio `readByteArray(byteCount)` call for public MEGA
+  metadata with a bounded stream read that accepts normal shorter JSON bodies.
+- Stop after `MAX_API_BYTES + 1` so the existing 64 KiB response cap remains
+  enforced without allocating an unbounded response.
+- Add tests for short JSON, empty bodies, exact-limit bodies and oversized bodies.
+- Preserve MEGA request sequencing, key handling, AES-CTR, CBC-MAC, transfer
+  chunking, resume and final integrity verification.
+
+**Release gate:** CI plus a real Android-device preview and full download of a
+permitted public MEGA video. CI does not prove live MEGA interoperability.
+
 ### 2.7.1 — MEGA preview diagnostics (patch development slice)
 
 **Implemented:**

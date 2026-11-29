@@ -5,6 +5,18 @@
 - Debug APKs and unsigned APKs are for testing only. They are not official releases.
 - A release is published only after the signed APK passes the physical-device acceptance checklist in [docs/RELEASE_2_3_0.md](docs/RELEASE_2_3_0.md).
 
+## NOVA 2.7.2 development: MEGA metadata EOF fix
+
+- Fix the metadata response reader: Okio's exact-length `readByteArray(n)`
+  throws `EOFException` when a valid MEGA JSON body is shorter than `n`.
+- Read the response stream to EOF while enforcing the existing 64 KiB limit
+  plus one byte for oversized-response detection.
+- Add regression tests for short, empty, exact-limit and oversized responses.
+- Keep MEGA RPC request IDs, local key handling, AES-CTR, CBC-MAC, encrypted
+  transfer and resume behavior unchanged.
+- Version **2.7.2 (code 39)** is a development patch pending physical-device
+  verification with a permitted public MEGA video; it is not yet a public release.
+
 ## NOVA 2.7.1 development: MEGA preview diagnostics
 
 - Align MEGA RPC request IDs with the unsigned 32-bit sequence used by the
@@ -15,8 +27,8 @@
   that removes URLs and control characters from diagnostics.
 - Add regression tests for request-ID rollover, pasted-link normalization and
   diagnostic redaction. Physical-device MEGA download verification remains open.
-- Version **2.7.1 (code 38)** is a development iteration pending Android device
-  acceptance; it is not yet a public release.
+- Version **2.7.1 (code 38)** is the preceding MEGA diagnostics iteration, superseded
+  by the 2.7.2 metadata-response fix.
 
 ## NOVA 2.7.0 development: video pages and public HLS
 
