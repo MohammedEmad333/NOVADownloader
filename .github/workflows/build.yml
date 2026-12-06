@@ -113,6 +113,26 @@ jobs:
               candidate_release_visible: any(.[][]; .tag_name == $tag)
             }'
 
+      - name: Inspect visible main and signing protections
+        if: github.repository_id == '1304466747'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if rules="$(gh api --paginate --slurp "$repo/rules/branches/main" 2>/dev/null)"; then
+            jq -c '[.[][] | {type, parameters}]' <<< "$rules"
+          else
+            echo 'Active main rules could not be read with the build token.'
+          fi
+          if environment="$(gh api "$repo/environments/apk-signing" 2>/dev/null)"; then
+            jq -c '{name, deployment_branch_policy, protection_rule_types:
+              [.protection_rules[]?.type]}' <<< "$environment"
+          else
+            echo 'Signing environment could not be read with the build token.'
+          fi
+
       - name: Record exact FFmpegKit AAR evidence
         shell: bash
         run: |
