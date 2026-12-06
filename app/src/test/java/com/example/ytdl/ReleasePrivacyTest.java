@@ -110,6 +110,7 @@ public final class ReleasePrivacyTest {
         assertFalse(signed.contains("permissions:\n  contents: write"));
         assertTrue(signed.contains("environment: apk-signing"));
         assertTrue(signed.contains("needs: [build, sign]"));
+        assertTrue(signed.contains("needs: [build, release_slot]"));
         assertTrue(signed.contains("zipalign"));
         assertTrue(signed.contains("apksigner"));
         assertTrue(signed.contains("sha256sum --check SHA256SUMS.txt"));

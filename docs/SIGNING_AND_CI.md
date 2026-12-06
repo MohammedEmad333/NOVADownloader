@@ -9,6 +9,8 @@
 
 The audit branch keeps signing manual. The repository settings above must be verified by an administrator. Migrate signing secrets before running the new signing workflow. If reviewing the existing workflow before merge, administrators can disable its automatic signing by disabling that workflow in the Actions UI until the protected replacement is on `main`.
 
+The read-only CI inspection recorded active `main` rules for pull requests, deletion prevention and non-fast-forward prevention. It reported no required status check rule and Code Owner review was off. That inspection could not read `apk-signing`. A maintainer must apply the checks above, verify deployment branch restrictions and reviewers, and confirm the existing bypass policy in Settings. No settings were changed by the audit.
+
 ## Build and acceptance
 
 With JDK 17, Gradle 8.13 and Android SDK platform/build tools 36 installed:
@@ -20,7 +22,7 @@ gradle :app:dependencies --configuration releaseRuntimeClasspath
 gradle connectedDebugAndroidTest --no-daemon
 ```
 
-Run the last task with a supported emulator or test device connected. CI uses API 35 and 36 and checks the debug and unsigned release identities. The debug APK uses the debug certificate. The unsigned release APK is build evidence. For a production candidate, run the signing workflow manually from `main` after the corresponding push build succeeds. The preflight lists all tag and release pages and fails before signing on any collision, API error, or unverified draft visibility. Seeing the existing v2.7.2 draft proves that the token can see drafts. If the token cannot see it, leave signing blocked and verify the repository's release access configuration. The v2.7.2 draft and assets remain associated with the old build.
+Run the last task with a supported emulator or test device connected. CI uses API 35 and 36 and checks the debug and unsigned release identities. The debug APK uses the debug certificate. The unsigned release APK is build evidence. For a production candidate, run the signing workflow manually from `main` after the corresponding push build succeeds. A separate preflight uses the built-in token with `contents: write` because GitHub requires push-capable credentials to list drafts. It performs read-only API calls, has no signing secrets, and blocks the signing job unless it succeeds. Ordinary CI could see the public release but could not see the existing draft with its read-only token. The preflight lists all tag and release pages and fails before signing on any collision, API error, or unverified draft visibility. Seeing the existing v2.7.2 draft proves that the token can see drafts. If the token cannot see it, leave signing blocked and verify the repository's release access configuration. The v2.7.2 draft and assets remain associated with the old build.
 
 The proposed version is 2.7.3 (code 40), following the highest code in the available source and CI history. Before dispatch, use the authenticated Releases page to confirm that the complete tag and draft/public release inventory contains no v2.7.3 and review version codes on any distributed APK outside the known repo history. Keep a separate candidate version if an unexpected collision is found.
 

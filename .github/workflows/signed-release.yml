@@ -53,12 +53,6 @@ jobs:
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Require an unused release slot before signing
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NOVA_VERSION_NAME: ${{ steps.identity.outputs.version_name }}
-        run: bash .github/scripts/check_release_slot.sh "v$NOVA_VERSION_NAME"
-
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -95,8 +89,32 @@ jobs:
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
 
-  sign:
+  release_slot:
     needs: build
+    # GitHub requires push-capable credentials to list drafts. The ordinary
+    # CI read token cannot see the existing v2.7.2 draft.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Require an unused release slot before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOVA_VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          bash .github/scripts/check_release_slot.sh "v$NOVA_VERSION_NAME"
+
+  sign:
+    needs: [build, release_slot]
     environment: apk-signing
     permissions: {}
     outputs:
