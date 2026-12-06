@@ -1,7 +1,6 @@
 package com.example.ytdl;
 
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,7 +11,6 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import okhttp3.Dns;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -41,14 +39,7 @@ final class PublicVideoLinks {
             "<title\\b[^>]*>(.*?)</title\\s*>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
-    private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
-            .dns(new PublicDns()).followRedirects(false)
-            .followSslRedirects(false).build();
-
-    // The download pipeline is range-based. Every connection, including redirect
-    // destinations, resolves through the same public-only DNS policy.
-    static final OkHttpClient DOWNLOAD_HTTP = Net.HTTP.newBuilder()
-            .dns(new PublicDns()).build();
+    private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
 
     static final class Video {
         final String url;
@@ -78,13 +69,9 @@ final class PublicVideoLinks {
 
     static boolean isWebUrl(String input) {
         try {
-            final URI uri = new URI(input);
-            final String scheme = uri.getScheme();
-            return scheme != null
-                    && ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                    && uri.getHost() != null && !uri.getHost().isEmpty()
-                    && uri.getRawUserInfo() == null;
-        } catch (Exception ignored) {
+            PublicUrls.requireHttps(input);
+            return true;
+        } catch (IOException invalid) {
             return false;
         }
     }
@@ -112,7 +99,7 @@ final class PublicVideoLinks {
 
     private static Result inspect(String input, int depth, LinkedHashSet<String> visited)
             throws IOException {
-        if (!isWebUrl(input)) throw new IOException("Enter a valid http(s) media link");
+        if (!isWebUrl(input)) throw new IOException("Enter a valid public HTTPS media link");
         final String url = safeUrl(input);
         if (!visited.add(url)) throw new IOException("Repeated embedded video page");
         try (Response response = request(url)) {
@@ -131,7 +118,7 @@ final class PublicVideoLinks {
                     || "application/x-mpegurl".equals(mediaType)
                     || isManifestUrl(finalUrl)) {
                 final List<Video> variants = PublicHls.variants(finalUrl,
-                        new String(response.body().source().readByteArray(MAX_HTML_BYTES + 1L),
+                        new String(Net.readLimited(response.body().byteStream(), PublicHls.MAX_MANIFEST_BYTES, "HLS manifest"),
                                 java.nio.charset.StandardCharsets.UTF_8));
                 return new Result(fileTitle(finalUrl), variants);
             }
@@ -139,10 +126,7 @@ final class PublicVideoLinks {
                     && !"application/xhtml+xml".equals(mediaType)) {
                 throw new IOException("The link is not a downloadable video or HTML video page");
             }
-            final byte[] data = response.body().source().readByteArray(MAX_HTML_BYTES + 1L);
-            if (data.length > MAX_HTML_BYTES) {
-                throw new IOException("The video page is too large to inspect safely");
-            }
+            final byte[] data = Net.readLimited(response.body().byteStream(), MAX_HTML_BYTES, "Media page");
             final String html = new String(data, java.nio.charset.StandardCharsets.UTF_8);
             final Result parsed = parseHtml(finalUrl, html);
             final List<Video> resolved = new ArrayList<>();
@@ -391,53 +375,10 @@ final class PublicVideoLinks {
     }
 
     private static String safeUrl(String input) throws IOException {
-        try {
-            final URI uri = new URI(input);
-            if (!isWebUrl(input) || uri.getRawFragment() != null
-                    || uri.getHost().length() > 253 || uri.getPort() > 65535
-                    || uri.getPort() == 0) throw new IOException("Invalid public video URL");
-            final String host = uri.getHost().toLowerCase(Locale.ROOT);
-            if ("localhost".equals(host) || host.endsWith(".localhost")
-                    || host.endsWith(".local") || host.endsWith(".internal")) {
-                throw new IOException("Local network video URLs are not supported");
-            }
-            return uri.toASCIIString();
-        } catch (java.net.URISyntaxException invalid) {
-            throw new IOException("Invalid video URL", invalid);
-        }
+        return PublicUrls.requireHttps(input);
     }
 
-    private static final class PublicDns implements Dns {
-        @Override public List<InetAddress> lookup(String hostname)
-                throws java.net.UnknownHostException {
-            final List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
-            final List<InetAddress> publicAddresses = new ArrayList<>();
-            for (InetAddress address : addresses) {
-                if (!isPublicAddress(address)) {
-                    throw new java.net.UnknownHostException("Non-public video destination");
-                }
-                publicAddresses.add(address);
-            }
-            return publicAddresses;
-        }
-    }
-
-    static boolean isPublicAddress(InetAddress address) {
-        if (address.isAnyLocalAddress() || address.isLoopbackAddress()
-                || address.isSiteLocalAddress() || address.isLinkLocalAddress()
-                || address.isMulticastAddress()) return false;
-        final byte[] ip = address.getAddress();
-        if (ip.length == 4) {
-            final int first = ip[0] & 255, second = ip[1] & 255;
-            return first != 0 && first != 10 && first != 127
-                    && !(first == 100 && second >= 64 && second <= 127)
-                    && !(first == 169 && second == 254)
-                    && !(first == 172 && second >= 16 && second <= 31)
-                    && !(first == 192 && second == 168)
-                    && !(first == 198 && (second == 18 || second == 19))
-                    && first < 224;
-        }
-        return ip.length == 16 && (ip[0] & 0xfe) != 0xfc
-                && !(ip[0] == 0 && ip[1] == 0 && ip[15] == 1);
+    static boolean isPublicAddress(java.net.InetAddress address) {
+        return PublicUrls.isPublicAddress(address);
     }
 }

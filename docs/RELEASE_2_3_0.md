@@ -1,5 +1,9 @@
 # NOVA 2.3.0 release and publication checklist
 
+[Version 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0) is public.
+This page preserves its acceptance checklist. Current candidate signing uses the
+[main-only manual workflow and signing environment](SIGNING_AND_CI.md).
+
 ## Release identity
 
 - Application ID: `com.example.ytdl`
@@ -68,3 +72,8 @@ GitHub Actions cannot establish real-device acceptance or prove that repository
 signing secrets contain the previously trusted production key. Those checks
 must be completed by the maintainer. No public release is claimed by this
 document or by a successful CI run.
+
+
+The subsequent v2.7.2 signed draft belongs to its original build. The proposed
+hardening candidate is 2.7.3 (code 40). Consult the
+[physical-device checklist](PHYSICAL_DEVICE_ACCEPTANCE.md) for current results.

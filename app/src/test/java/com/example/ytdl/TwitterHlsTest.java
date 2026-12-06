@@ -53,6 +53,12 @@ public final class TwitterHlsTest {
                 MEDIA.replace("segment1.ts", "other.ts")).fingerprint);
     }
 
+    @Test public void rejectsNonFiniteAndExcessiveDurations() {
+        reject(MEDIA.replace("5.0", "NaN"));
+        reject(MEDIA.replace("5.0", "601"));
+        reject("#EXTM3U\n" + "#EXTINF:600,\nsegment.ts\n".repeat(25) + "#EXT-X-ENDLIST\n");
+    }
+
     @Test public void masterPlaylistPicksHighestBandwidthVariant()
             throws Exception {
         final String master = "#EXTM3U\n"

@@ -7,6 +7,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -15,16 +18,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v5
+      - name: Test signing provenance policy
+        run: python3 -B -m unittest discover -s .github/scripts
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       # setup-android historically defaulted to the removed SDK package named `tools`.
       # Ask it only to expose sdkmanager, then install current packages explicitly.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: ''
 
@@ -33,12 +41,26 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.13'
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          gradle testDebugUnitTest --no-daemon --stacktrace
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+          reports = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          if not reports:
+              raise SystemExit("No JVM test reports were generated")
+          for report in reports:
+              suite = ElementTree.parse(report).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, 0))
+          print("JVM results:", totals)
+          PYTEST
 
       - name: Build debug and unsigned release APKs
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
@@ -51,14 +73,135 @@ jobs:
           debug="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$unsigned"
           test -s "$debug"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$unsigned" |
-            grep -F "package: name='com.example.ytdl'"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          version_name="$(awk -F "'" '/^[[:space:]]*versionName / { print $2; exit }' app/build.gradle)"
+          version_code="$(awk '$1 == "versionCode" { print $2; exit }' app/build.gradle)"
+          [[ "$version_name" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && "$version_code" =~ ^[0-9]+$ ]]
+          for apk in "$debug" "$unsigned"; do
+            badging="$("$tools/aapt" dump badging "$apk")"
+            grep -F "package: name='com.example.ytdl' versionCode='$version_code' versionName='$version_name'" <<< "$badging"
+          done
+          "$tools/apksigner" verify --min-sdk-version 29 "$debug"
           (cd app/build/outputs/apk/debug && sha256sum app-debug.apk > SHA256SUMS.txt)
+          (cd app/build/outputs/apk/release && sha256sum app-release-unsigned.apk)
 
-      - uses: actions/upload-artifact@v7
+      - name: Record release dependency and native inventory
+        shell: bash
+        run: |
+          mkdir -p build/audit
+          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon |
+            tee build/audit/release-runtime.txt
+          unzip -Z1 app/build/outputs/apk/release/app-release-unsigned.apk |
+            awk '/^lib\/.*[.]so$/ { print }' | tee build/audit/native-apk-entries.txt
+
+      - name: Inspect visible release version inventory
+        if: github.repository_id == '1304466747'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(awk -F "'" '/^[[:space:]]*versionName / { print $2; exit }' app/build.gradle)"
+          tag="v$version"
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api --paginate --slurp "$repo/tags?per_page=100" |
+            jq --arg tag "$tag" '{tags: [ .[][] | .name ], candidate_tag_exists: any(.[][]; .name == $tag)}'
+          gh api --paginate --slurp "$repo/releases?per_page=100" |
+            jq --arg tag "$tag" '{
+              public_tags: [ .[][] | select(.draft == false) | .tag_name ],
+              legacy_draft_visible: any(.[][]; .tag_name == "v2.7.2" and .draft),
+              candidate_release_visible: any(.[][]; .tag_name == $tag)
+            }'
+
+      - name: Inspect visible main and signing protections
+        if: github.repository_id == '1304466747'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if rules="$(gh api --paginate --slurp "$repo/rules/branches/main" 2>/dev/null)"; then
+            jq -c '[.[][] | {type, parameters}]' <<< "$rules"
+          else
+            echo 'Active main rules could not be read with the build token.'
+          fi
+          if environment="$(gh api "$repo/environments/apk-signing" 2>/dev/null)"; then
+            jq -c '{name, deployment_branch_policy, protection_rule_types:
+              [.protection_rules[]?.type]}' <<< "$environment"
+          else
+            echo 'Signing environment could not be read with the build token.'
+          fi
+
+      - name: Record exact FFmpegKit AAR evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          target="ffmpeg-kit-full-8.1.7"
+          origin="https://repo.maven.apache.org/maven2/dev/ffmpegkit-maintained/ffmpeg-kit-full/8.1.7"
+          for type in aar pom; do
+            curl --fail --silent --show-error --retry 3 --max-time 180 \
+              "$origin/$target.$type" --output "$scratch/$target.$type"
+          done
+          python3 -B .github/scripts/inspect_ffmpeg_aar.py "$scratch/$target.aar" "$scratch/$target.pom" |
+            tee build/audit/ffmpeg-aar.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-dependency-evidence
+          path: build/audit/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: app-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
+
+  instrumentation:
+    name: Instrumentation (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: ''
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: gradle connectedDebugAndroidTest --no-daemon --stacktrace

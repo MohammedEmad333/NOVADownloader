@@ -29,8 +29,12 @@ import okhttp3.Response;
 final class TwitterVideo {
     private static final String PRIMARY_API = "https://api.fxtwitter.com/status/";
     private static final String BACKUP_API = "https://api.vxtwitter.com/Twitter/status/";
+    static final okhttp3.OkHttpClient VIDEO_HTTP =
+            PublicUrls.client(true, "video.twimg.com"::equals)
+                    .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
     private static final okhttp3.OkHttpClient METADATA_HTTP =
-            Net.HTTP.newBuilder().followRedirects(false).followSslRedirects(false).build();
+            Net.NO_REDIRECT_HTTP;
     private static final int MAX_JSON_BYTES = 512 * 1024;
 
     static final class Video {

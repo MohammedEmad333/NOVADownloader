@@ -11,7 +11,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,7 +21,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-import okhttp3.Dns;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -36,7 +34,7 @@ import okhttp3.Response;
  * FFmpeg sees only the completed local playlist and local segment files.
  */
 final class PublicHls {
-    private static final int MAX_MANIFEST_BYTES = 256 * 1024;
+    static final int MAX_MANIFEST_BYTES = 256 * 1024;
     private static final int MAX_SEGMENTS = 2048;
     private static final long MAX_SEGMENT_BYTES = 64L * 1024 * 1024;
     private static final long MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024;
@@ -44,11 +42,7 @@ final class PublicHls {
     private static final long STORAGE_RESERVE_BYTES = 48L * 1024 * 1024;
     private static final int MAX_REDIRECTS = 4;
 
-    private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
-            .dns(new PublicDns())
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build();
+    private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
 
     static final class Segment {
         final String url;
@@ -131,8 +125,8 @@ final class PublicHls {
     }
 
     static List<PublicVideoLinks.Video> variants(String url) throws IOException {
-        final String safe = safeUrl(url);
-        return variants(safe, fetchManifest(safe));
+        final Manifest manifest = fetchManifest(url);
+        return variants(manifest.url, manifest.text);
     }
 
     static Playlist parseMedia(String url, String raw) throws IOException {
@@ -216,16 +210,14 @@ final class PublicHls {
     static File download(Context context, long id, String manifestUrl,
                          Net.Progress progress, Net.Control control) throws IOException {
         control.checkpoint();
-        String selectedUrl = safeUrl(manifestUrl);
-        String raw = fetchManifest(selectedUrl);
-        final List<PublicVideoLinks.Video> master = variantsOnly(selectedUrl, raw);
+        Manifest remote = fetchManifest(manifestUrl);
+        final List<PublicVideoLinks.Video> master = variantsOnly(remote.url, remote.text);
         if (!master.isEmpty()) {
             // If an extractor supplied a master manifest directly, choose its highest
             // non-external-audio rendition. Page previews expose individual variants.
-            selectedUrl = master.get(0).url;
-            raw = fetchManifest(selectedUrl);
+            remote = fetchManifest(master.get(0).url);
         }
-        final Playlist playlist = parseMedia(selectedUrl, raw);
+        final Playlist playlist = parseMedia(remote.url, remote.text);
         final File dir = directory(context, id);
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("Cannot create public HLS cache");
@@ -252,10 +244,10 @@ final class PublicHls {
             final Segment item = playlist.segments.get(i);
             final File segment = new File(dir, String.format(Locale.US, "%04d.ts", i));
             if (!segment.isFile() || segment.length() <= 0) {
-                downloadSegment(item.url, segment, control);
+                downloadSegment(item.url, segment, control, MAX_TOTAL_BYTES - total);
             }
             total += segment.length();
-            if (total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
+            if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
             done += segment.length();
             progress.onProgress(done, -1);
             local.append("#EXTINF:")
@@ -268,10 +260,14 @@ final class PublicHls {
         return manifest;
     }
 
+    static File outputFile(Context context, long id) {
+        return new File(context.getCacheDir(), "public-hls-" + id + ".mp4");
+    }
+
     static File remux(Context context, long id, File manifest,
                       Net.Control control) throws IOException {
         control.checkpoint();
-        final File output = new File(context.getCacheDir(), "public-hls-" + id + ".mp4");
+        final File output = outputFile(context, id);
         long cachedBytes = 0;
         final File dir = directory(context, id);
         final File[] segments = dir.listFiles();
@@ -282,10 +278,7 @@ final class PublicHls {
                 }
             }
         }
-        final long available = dir.getUsableSpace();
-        if (available > 0 && available < cachedBytes + STORAGE_RESERVE_BYTES) {
-            throw new IOException("Not enough free storage to remux the completed HLS video");
-        }
+        ensureSpace(output, cachedBytes);
         if (output.exists() && !output.delete()) {
             throw new IOException("Cannot replace previous HLS output");
         }
@@ -317,7 +310,7 @@ final class PublicHls {
             }
         }
         dir.delete();
-        new File(context.getCacheDir(), "public-hls-" + id + ".mp4").delete();
+        outputFile(context, id).delete();
     }
 
     private static List<PublicVideoLinks.Video> variantsOnly(String url, String raw)
@@ -351,8 +344,18 @@ final class PublicHls {
         return out;
     }
 
-    private static String fetchManifest(String url) throws IOException {
-        final Response response = execute(url, true);
+    private static final class Manifest {
+        final String url;
+        final String text;
+
+        Manifest(String url, String text) {
+            this.url = url;
+            this.text = text;
+        }
+    }
+
+    private static Manifest fetchManifest(String url) throws IOException {
+        final Response response = execute(url);
         try (Response close = response) {
             if (!close.isSuccessful() || close.body() == null) {
                 throw new IOException("HLS manifest HTTP " + close.code());
@@ -360,23 +363,24 @@ final class PublicHls {
             if (close.body().contentLength() > MAX_MANIFEST_BYTES) {
                 throw new IOException("HLS manifest is too large");
             }
-            final byte[] bytes = close.body().source().readByteArray(MAX_MANIFEST_BYTES + 1L);
-            if (bytes.length > MAX_MANIFEST_BYTES) throw new IOException("HLS manifest is too large");
-            return new String(bytes, StandardCharsets.UTF_8);
+            final byte[] bytes = Net.readLimited(close.body().byteStream(), MAX_MANIFEST_BYTES, "HLS manifest");
+            return new Manifest(close.request().url().toString(),
+                    new String(bytes, StandardCharsets.UTF_8));
         }
     }
 
     private static void downloadSegment(String url, File target,
-                                        Net.Control control) throws IOException {
+                                        Net.Control control, long remainingBytes) throws IOException {
+        final long limit = Math.min(remainingBytes, MAX_SEGMENT_BYTES);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
             throw new IOException("Cannot reset incomplete HLS segment");
         }
-        try (Response response = execute(url, false)) {
+        try (Response response = execute(url)) {
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("HLS segment HTTP " + response.code());
             }
-            if (response.body().contentLength() > MAX_SEGMENT_BYTES) {
+            if (response.body().contentLength() > limit) {
                 throw new IOException("HLS segment is too large");
             }
             final String encoding = response.header("Content-Encoding");
@@ -391,7 +395,7 @@ final class PublicHls {
                 while ((count = in.read(buffer)) != -1) {
                     control.checkpoint();
                     written += count;
-                    if (written > MAX_SEGMENT_BYTES) {
+                    if (written > limit) {
                         throw new IOException("HLS segment exceeds size limit");
                     }
                     ensureSpace(part, count);
@@ -408,7 +412,7 @@ final class PublicHls {
         }
     }
 
-    private static Response execute(String url, boolean manifest) throws IOException {
+    private static Response execute(String url) throws IOException {
         String current = safeUrl(url);
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
             final Request request = new Request.Builder().url(current)
@@ -440,29 +444,14 @@ final class PublicHls {
     }
 
     private static String safeUrl(String input) throws IOException {
-        try {
-            final URI uri = new URI(input);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
-                    || uri.getRawUserInfo() != null || uri.getRawFragment() != null
-                    || uri.getPort() == 0 || uri.getHost().length() > 253) {
-                throw new IOException("HLS resources must use public HTTPS URLs");
-            }
-            final String host = uri.getHost().toLowerCase(Locale.ROOT);
-            if ("localhost".equals(host) || host.endsWith(".localhost")
-                    || host.endsWith(".local") || host.endsWith(".internal")) {
-                throw new IOException("Local HLS resources are not supported");
-            }
-            return uri.toASCIIString();
-        } catch (java.net.URISyntaxException invalid) {
-            throw new IOException("Invalid HLS URL", invalid);
-        }
+        return PublicUrls.requireHttps(input);
     }
 
     private static void ensureSpace(File file, long incoming) throws IOException {
         final long available = new StatFs(file.getParentFile().getAbsolutePath())
                 .getAvailableBytes();
         if (available < incoming + STORAGE_RESERVE_BYTES) {
-            throw new IOException("Not enough storage for HLS video");
+            throw new Net.StorageShortage("Not enough storage for HLS video");
         }
     }
 
@@ -516,16 +505,4 @@ final class PublicHls {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
-    private static final class PublicDns implements Dns {
-        @Override public List<InetAddress> lookup(String hostname)
-                throws java.net.UnknownHostException {
-            final List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
-            for (InetAddress address : addresses) {
-                if (!PublicVideoLinks.isPublicAddress(address)) {
-                    throw new java.net.UnknownHostException("Non-public HLS destination");
-                }
-            }
-            return addresses;
-        }
-    }
 }

@@ -47,10 +47,13 @@ public final class Net {
     private static final long MAX_RETRY_AFTER_MS = 30_000L;
     private static final long STORAGE_RESERVE_BYTES = 32L * 1024 * 1024;
 
-    public static final OkHttpClient HTTP = new OkHttpClient.Builder()
+    public static final OkHttpClient HTTP = PublicUrls.client(true, host -> true)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build();
+
+    static final OkHttpClient NO_REDIRECT_HTTP = PublicUrls.client(false, host -> true)
+            .connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build();
 
     private Net() {
     }
@@ -434,6 +437,28 @@ public final class Net {
         if (available < required) {
             throw new IOException("not enough storage space (need about "
                     + required / (1024 * 1024) + " MB free)");
+        }
+    }
+
+    static byte[] readLimited(final InputStream input, final int limit, final String description)
+            throws IOException {
+        final java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        final byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer, 0, Math.min(buffer.length, limit - output.size() + 1))) != -1) {
+            if (count > limit - output.size()) throw new IOException(description + " is too large");
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
+    }
+
+    static final class StorageShortage extends IOException {
+        StorageShortage(String message) {
+            super(message);
+        }
+
+        StorageShortage(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 

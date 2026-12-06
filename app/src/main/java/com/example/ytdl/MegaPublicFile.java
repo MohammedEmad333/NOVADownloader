@@ -10,7 +10,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -26,7 +25,6 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import okhttp3.Dns;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -63,10 +61,14 @@ final class MegaPublicFile {
     private static final java.util.regex.Pattern SHARE_LINK = java.util.regex.Pattern.compile(
             "(?i)(https://(?:www\\.)?mega\\.(?:nz|co\\.nz)/file/[A-Za-z0-9_-]{8,12})\\s*#\\s*([A-Za-z0-9_-](?:\\s*[A-Za-z0-9_-]){42})");
 
-    private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
-            .dns(new PublicDns())
-            .followSslRedirects(false)
-            .build();
+    private static final OkHttpClient HTTP = PublicUrls.client(true, MegaPublicFile::isMegaHost)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
+
+    private static boolean isMegaHost(String host) {
+        return host.equals("mega.nz") || host.endsWith(".mega.nz")
+                || host.equals("mega.co.nz") || host.endsWith(".mega.co.nz");
+    }
 
     static final class Link {
         final String handle;
@@ -295,6 +297,22 @@ final class MegaPublicFile {
         }
     }
 
+    static void ensureSpace(File target, long size, long encryptedBytes) throws IOException {
+        final File parent = target.getAbsoluteFile().getParentFile();
+        ensureSpace(parent.getUsableSpace(), size, encryptedBytes);
+    }
+
+    static void ensureSpace(long available, long size, long encryptedBytes) throws IOException {
+        if (size <= 0 || encryptedBytes < 0 || encryptedBytes > size) {
+            throw new Net.UnsafeResume("Invalid MEGA partial length");
+        }
+        // Subtraction keeps the comparison valid even when two copies would overflow long.
+        if (available < STORAGE_RESERVE || available - STORAGE_RESERVE < size
+                || available - STORAGE_RESERVE - size < size - encryptedBytes) {
+            throw new Net.StorageShortage("Not enough storage for the encrypted and verified MEGA video");
+        }
+    }
+
     /**
      * MEGA uses /start-end on its temporary encrypted download URL, rather
      * than relying on generic HTTP Range responses. Chunks are restartable.
@@ -306,6 +324,7 @@ final class MegaPublicFile {
         if (size <= 0) throw new IOException("Missing MEGA file length");
         long written = output.exists() ? output.length() : 0;
         if (written > size) throw new Net.UnsafeResume("MEGA partial exceeds file size");
+        ensureSpace(output, size, written);
         if (written == size) {
             progress.onProgress(written, size);
             return;
@@ -313,8 +332,9 @@ final class MegaPublicFile {
         try (FileOutputStream out = new FileOutputStream(output, true)) {
             while (written < size) {
                 control.checkpoint();
-                final long end = Math.min(size - 1, written + TRANSFER_CHUNK - 1L);
-                final long requested = end - written + 1;
+                ensureSpace(output, size, written);
+                final long requested = Math.min(size - written, TRANSFER_CHUNK);
+                final long end = written + requested - 1;
                 final HttpUrl base = HttpUrl.parse(safe);
                 if (base == null) throw new IOException("Invalid MEGA transfer endpoint");
                 final String segmentUrl = base.newBuilder()
@@ -363,13 +383,8 @@ final class MegaPublicFile {
         if (expectedSize <= 0 || encrypted.length() != expectedSize) {
             throw new Net.UnsafeResume("MEGA encrypted file is incomplete");
         }
+        ensureSpace(plaintext, expectedSize, expectedSize);
         final Key key = key(link.fullKey);
-        if (plaintext.getParentFile() != null) {
-            final long available = plaintext.getParentFile().getUsableSpace();
-            if (available > 0 && available < expectedSize + STORAGE_RESERVE) {
-                throw new IOException("Not enough storage to verify MEGA video");
-            }
-        }
         final SecretKeySpec aesKey = new SecretKeySpec(key.aes, "AES");
         final byte[] meta = new byte[16];
         final byte[] input = new byte[TRANSFER_CHUNK];
@@ -416,6 +431,7 @@ final class MegaPublicFile {
                 }
                 for (int i = 0; i < 16; i++) macBlock[i] = (byte) (meta[i] ^ chunkState[i]);
                 System.arraycopy(macCipher.doFinal(macBlock), 0, meta, 0, 16);
+                ensureSpace(plaintext, expectedSize - position, expectedSize - position);
                 out.write(clear);
                 position += size;
                 if (chunkNumber < 8) chunkNumber++;
@@ -456,8 +472,7 @@ final class MegaPublicFile {
             if (host == null) throw new IOException("Invalid secure MEGA download URL");
             host = host.toLowerCase(Locale.ROOT);
             while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
-            final boolean megaHost = host.equals("mega.nz") || host.endsWith(".mega.nz")
-                    || host.equals("mega.co.nz") || host.endsWith(".mega.co.nz");
+            final boolean megaHost = isMegaHost(host);
             final String scheme = url.getScheme();
             if ((! "https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
                     || !megaHost || url.getRawUserInfo() != null
@@ -468,7 +483,7 @@ final class MegaPublicFile {
             }
             final String normalized = "https://" + host + url.getRawPath()
                     + (url.getRawQuery() == null ? "" : "?" + url.getRawQuery());
-            return new URI(normalized).toASCIIString();
+            return PublicUrls.requireHttps(normalized);
         } catch (java.net.URISyntaxException bad) {
             throw new IOException("Invalid secure MEGA download URL");
         }
@@ -493,16 +508,4 @@ final class MegaPublicFile {
         }
     }
 
-    private static final class PublicDns implements Dns {
-        @Override public List<InetAddress> lookup(String hostname)
-                throws java.net.UnknownHostException {
-            final List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
-            for (InetAddress address : addresses) {
-                if (!PublicVideoLinks.isPublicAddress(address)) {
-                    throw new java.net.UnknownHostException("Non-public MEGA destination");
-                }
-            }
-            return addresses;
-        }
-    }
 }

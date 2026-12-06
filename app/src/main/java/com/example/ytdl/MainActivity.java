@@ -801,7 +801,12 @@ public class MainActivity extends Activity {
         return list;
     }
 
-    private void fetch(final String input) {
+    private void fetch(final String rawInput) {
+        final String input = PublicUrls.upgradeKnownShare(rawInput);
+        if (input.regionMatches(true, 0, "http://", 0, 7)) {
+            status.setText(tr("Use a secure HTTPS link.", "استخدم رابط HTTPS آمنًا."));
+            return;
+        }
         if (input.isEmpty()) {
             status.setText("Paste a link or type something to search.");
             return;
@@ -830,8 +835,9 @@ public class MainActivity extends Activity {
                 }
 
                 if (Spotify.isSpotifyUrl(input)) {
-                    final List<Spotify.Match> matches = Spotify.resolveAll(input);
-                    if (matches.size() == 1) {
+                    final Spotify.Result spotify = Spotify.resolveWithSummary(input);
+                    final List<Spotify.Match> matches = spotify.matches;
+                    if (!spotify.collection) {
                         final Spotify.Match match = matches.get(0);
                         final StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, match.youtubeUrl);
                         main.post(() -> {
@@ -847,8 +853,12 @@ public class MainActivity extends Activity {
                                     match.artist, match.coverUrl));
                         }
                         main.post(() -> {
-                            if (searchLoadGate.isCurrent(generation))
-                                showCollection("Spotify collection", entries, true);
+                            if (!searchLoadGate.isCurrent(generation)) return;
+                            showCollection(tr("Spotify collection", "مجموعة Spotify"), entries, true);
+                            status.append("\n" + tr("Metadata found: ", "بيانات متاحة: ")
+                                    + spotify.metadataCount + tr(" · No match: ", " · دون مطابقة: ")
+                                    + spotify.unmatched + tr(" · Missing metadata: ", " · بيانات غير متاحة: ")
+                                    + spotify.missingMetadata);
                         });
                     }
                     return;
