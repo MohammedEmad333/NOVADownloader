@@ -59,9 +59,30 @@ jobs:
           debug="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$unsigned"
           test -s "$debug"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$unsigned" |
-            grep -F "package: name='com.example.ytdl'"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          version_name="$(awk -F "'" '/^[[:space:]]*versionName / { print $2; exit }' app/build.gradle)"
+          version_code="$(awk '$1 == "versionCode" { print $2; exit }' app/build.gradle)"
+          [[ "$version_name" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && "$version_code" =~ ^[0-9]+$ ]]
+          for apk in "$debug" "$unsigned"; do
+            badging="$("$tools/aapt" dump badging "$apk")"
+            grep -F "package: name='com.example.ytdl' versionCode='$version_code' versionName='$version_name'" <<< "$badging"
+          done
+          "$tools/apksigner" verify --min-sdk-version 29 "$debug"
           (cd app/build/outputs/apk/debug && sha256sum app-debug.apk > SHA256SUMS.txt)
+          (cd app/build/outputs/apk/release && sha256sum app-release-unsigned.apk)
+
+      - name: Record release dependency and native inventory
+        run: |
+          mkdir -p build/audit
+          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > build/audit/release-runtime.txt
+          unzip -Z1 app/build/outputs/apk/release/app-release-unsigned.apk |
+            awk '/^lib\/.*[.]so$/ { print }' > build/audit/native-apk-entries.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-dependency-evidence
+          path: build/audit/
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

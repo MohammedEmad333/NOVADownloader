@@ -31,24 +31,10 @@ installable. Neither can be described as a production-signed artifact.
    public announcement.
 
 ## Production signing (maintainer action)
-1. Securely generate and store a long-lived Android signing keystore **outside**
-   source control; use the same certificate for future in-place updates.
-2. Configure the four GitHub Actions repository secrets:
-   `NOVA_KEYSTORE_BASE64`, `NOVA_KEYSTORE_PASSWORD`,
-   `NOVA_KEY_ALIAS`, `NOVA_KEY_PASSWORD`.
-3. Manually dispatch **Signed release APK (manual)** from the **main** branch
-   after main CI is green. It runs tests, assembles release, ZIP-aligns the
-   unsigned APK, signs it and verifies signing certificates.
-4. Download the `nova-release-signed-apk` artifact from that workflow.
-   Validate its `SHA256SUMS.txt`, installation, certificate identity and
-   media/notification behavior on-device. The signing workflow now also checks
-   the package ID, version code and version name **after signing**, and includes
-   `SIGNING_CERT_SHA256.txt` with the public signing-certificate SHA-256 digest.
-   Compare that digest with the previously trusted release certificate before
-   distributing an in-place update. This fingerprint is not a secret.
-5. Create a public version tag or release *only after* these manual gates pass.
-   The workflow intentionally does not create GitHub Releases or publish to
-   any app store.
+This historical checklist is tracked in [#76](https://github.com/MohammedEmad333/NOVADownloader/issues/76).
+For a new candidate use the [current signing workflow and environment instructions](SIGNING_AND_CI.md),
+including certificate comparison against the established signing key. Keep the resulting draft
+until exact-artifact device acceptance has passed.
 
 ## Privacy and data integrity
 - NOVA's internal queue, Library labels and playback progress are local,

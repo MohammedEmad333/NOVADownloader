@@ -5,6 +5,19 @@
 - Debug APKs and unsigned APKs are for testing only. They are not official releases.
 - A release is published only after the signed APK passes the physical-device acceptance checklist in [docs/RELEASE_2_3_0.md](docs/RELEASE_2_3_0.md).
 
+The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
+Version 2.7.2 is a development candidate. See [signing and CI](docs/SIGNING_AND_CI.md),
+[third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
+[architecture decisions](docs/adr/README.md).
+
+Public video and HLS requests require public HTTPS destinations. Known provider share
+links can be upgraded from HTTP. Public HLS allows manifests up to 256 KiB, 2,048
+segments, 64 MiB per segment, 2 GiB total and four hours. X HLS has the same manifest
+and segment limits by size, a 512-segment count cap and 1 GiB overall cap.
+MEGA requires free space for remaining ciphertext, a full verified output and a
+32 MiB reserve in cache. Publication may require additional space. MP3 cover art
+is optional and limited to validated JPEG, PNG or WebP at up to 5 MiB.
+
 ## NOVA 2.7.2 development: MEGA metadata EOF fix
 
 - Fix the metadata response reader: Okio's exact-length `readByteArray(n)`
@@ -704,7 +717,7 @@ refers to partial files not available after transfer.
 
 ## Why it's shaped this way
 
-No `gradlew`, no `gradle-wrapper.jar`, no launcher icons, no `strings.xml`, no layout XML.
+The repository uses an installed Gradle and includes adaptive launcher icon XML and vector layers. Screens are assembled in Java.
 Those are either binary or extra files, and both are hostile to a phone-only workflow. So
 the workflow installs Gradle itself, the UI is built in code, and the manifest points only
 at framework resources. It's not how you'd normally lay out an Android project — it's what
@@ -910,7 +923,7 @@ language. That's worth seeing on screen rather than discovering in a finished fi
 
 ## License
 
-This project is released under the MIT License. See [LICENSE](LICENSE).
+NOVA source is provided under [MIT](LICENSE). APK dependencies carry separate terms documented in [Third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## AURORA UI redesign
 

@@ -1,5 +1,9 @@
 # NOVA 2.3.0 release and publication checklist
 
+[Version 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0) is public.
+This page preserves its acceptance checklist. Current candidate signing uses the
+[main-only manual workflow and signing environment](SIGNING_AND_CI.md).
+
 ## Release identity
 
 - Application ID: `com.example.ytdl`

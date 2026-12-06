@@ -2,7 +2,7 @@
 
 Status: **active development roadmap**; individual implemented slices are recorded in release notes, while device-only acceptance remains explicit.  
 Baseline: NOVA 2.0.0, `main` at `07bfa3ba6f54f77d2032868a3dbcbe27fd5f2cb6`.  
-Last reviewed: 2026-11-17.  
+Last reviewed: 2026-12-06.
 Scope: native Android/Java, minSdk 29, targetSdk 36, same app ID `com.example.ytdl`.
 
 ## Principles
@@ -16,8 +16,8 @@ Scope: native Android/Java, minSdk 29, targetSdk 36, same app ID `com.example.yt
 
 ## Current architecture and reasons for these priorities
 
-- `DownloadService.java` (about 1,716 lines) owns queue persistence, Android foreground lifecycle, transfer orchestration, media publication and recovery. It targets API 36 and declares a `dataSync` foreground service, but does not override Android's modern `Service.onTimeout(int,int)`: **P0 review**. See [#77](https://github.com/MohammedEmad333/NOVADownloader/issues/77) and [Android documentation](https://developer.android.com/develop/background-work/services/fgs/timeout).
-- `MainActivity.java` (about 2,032 lines), `HistoryActivity.java` (about 1,091 lines) and direct `BaseAdapter.getView` UI code suggest opportunities for smaller presentation components and recycled or paged lists, but a migration must be benchmarked rather than assumed faster.
+- `DownloadService.java` owns queue orchestration, foreground lifecycle and recovery. `MediaPublication` owns pending-row writes. The service overrides `onTimeout(int,int)` and persists recoverable queue state; Android 15/16 forced-timeout acceptance remains open. See [#77](https://github.com/MohammedEmad333/NOVADownloader/issues/77) and [Android documentation](https://developer.android.com/develop/background-work/services/fgs/timeout).
+- `MainActivity.java`, `HistoryActivity.java` and direct `BaseAdapter.getView` UI code suggest opportunities for smaller presentation components and recycled or paged lists, but a migration must be benchmarked rather than assumed faster.
 - `AudioPlaybackService.java` uses Android `MediaPlayer`; current video playback already supports timeline, speeds and PiP. Migration to AndroidX Media3 is **conditional on a tested prototype**, not an unconditional rewrite.
 - `LibraryCollections.java` uses a bounded, synchronized `SharedPreferences` JSON document. The model protects entry identity, but larger libraries may benefit from incremental database operations after measured profiling.
 - `Net.java` already supports HTTP retry/resume safeguards. Prefer integration fixtures and integrity tests to speculative new sources.
