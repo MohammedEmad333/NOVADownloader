@@ -2,6 +2,7 @@ package com.example.ytdl;
 
 import android.Manifest;
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
@@ -162,10 +163,16 @@ public final class NovaDeviceTest {
                 assertEquals(MediaStore.VOLUME_EXTERNAL_PRIMARY, MediaStore.getVolumeName(testRow.get()));
                 return 0;
             });
-            assertThrows(Net.StorageShortage.class, () -> publication.audio(
-                    source, "nova-test-" + UUID.randomUUID() + ".mp3", () -> {}));
-            try (Cursor row = resolver.query(MediaStore.setIncludePending(testRow.get()),
-                    new String[]{MediaStore.MediaColumns.IS_PENDING}, null, null, null)) {
+            final Net.StorageShortage failure = assertThrows(Net.StorageShortage.class,
+                    () -> publication.audio(source, "nova-test-" + UUID.randomUUID() + ".mp3",
+                            () -> {}));
+            assertEquals(java.util.Arrays.toString(failure.getSuppressed()),
+                    0, failure.getSuppressed().length);
+            final Uri collection = MediaStore.Audio.Media.getContentUri(
+                    MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            try (Cursor row = resolver.query(MediaStore.setIncludePending(collection),
+                    new String[]{MediaStore.MediaColumns._ID}, MediaStore.MediaColumns._ID + " = ?",
+                    new String[]{Long.toString(ContentUris.parseId(testRow.get()))}, null)) {
                 assertNotNull(row);
                 assertFalse(row.moveToFirst());
             }
@@ -173,8 +180,17 @@ public final class NovaDeviceTest {
                     .map(entry -> entry.uri).collect(Collectors.toSet()));
             assertArrayEquals(fixture, Files.readAllBytes(source.toPath()));
         } finally {
-            if (testRow.get() != null) resolver.delete(testRow.get(), null, null);
-            Files.deleteIfExists(source.toPath());
+            try {
+                final Uri row = testRow.get();
+                // A deleted audio item no longer grants access to its item URI.
+                if (row != null && ledger.snapshot().stream()
+                        .anyMatch(entry -> entry.uri.equals(row.toString()))) {
+                    if (resolver.delete(row, MediaStore.MediaColumns.IS_PENDING + " = ?",
+                            new String[]{"1"}) == 1) ledger.forget(row);
+                }
+            } finally {
+                Files.deleteIfExists(source.toPath());
+            }
         }
     }
 }
