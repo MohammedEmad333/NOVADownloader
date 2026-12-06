@@ -111,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_SHA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-          bash .github/scripts/check_release_slot.sh "v$NOVA_VERSION_NAME"
+          bash .github/scripts/check_release_slot.sh pre-creation "v$NOVA_VERSION_NAME"
 
   sign:
     needs: [build, release_slot]
@@ -254,7 +254,7 @@ jobs:
             "$SOURCE_SHA" "$VERSION" "$VERSION_CODE" "$SIGNED_SHA256"
           (cd signed && sha256sum --check SHA256SUMS.txt)
           tag="v$VERSION"
-          bash .github/scripts/check_release_slot.sh "$tag"
+          bash .github/scripts/check_release_slot.sh pre-creation "$tag"
 
           # Create via POST and upload only to the numeric ID returned by that POST.
           # A tag-based upload could resolve a different draft if another writer races.
@@ -263,11 +263,12 @@ jobs:
             -F draft=true -F prerelease=true -f name="NOVA Downloader $VERSION" \
             -f body="Source: $SOURCE_SHA. Physical-device acceptance is required before publication.")"
           release_id="$(jq -er --arg tag "$tag" --arg sha "$SOURCE_SHA" '
-            select(.tag_name == $tag and .target_commitish == $sha and .draft == true
+            select(.tag_name == $tag and .target_commitish == $sha and .draft == true and .prerelease == true
                    and (.assets | type == "array" and length == 0)) | .id | numbers
           ' <<< "$release")"
           [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
-          bash .github/scripts/check_release_slot.sh "$tag" "$release_id"
+          echo "Created draft $release_id for $tag at $SOURCE_SHA; validating before upload."
+          bash .github/scripts/check_release_slot.sh post-creation "$tag" "$release_id"
           for asset in nova-release-signed.apk SHA256SUMS.txt SIGNING_CERT_SHA256.txt RELEASE_PROVENANCE.txt; do
             gh api --method POST \
               "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=$asset" \

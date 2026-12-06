@@ -8,39 +8,90 @@ import sys
 APK = "nova-release-signed.apk"
 
 
-def check_inventory(tag, tag_pages, release_pages, created_id=None):
+PAGE_SIZE = 100
+SHA_PATTERN = r"[0-9a-f]{40}"
+
+
+def inventory_records(pages):
+    if not isinstance(pages, list) or not pages:
+        raise ValueError("Incomplete GitHub release or tag inventory")
+    for index, page in enumerate(pages):
+        if not isinstance(page, list) or len(page) > PAGE_SIZE:
+            raise ValueError("Malformed GitHub inventory page")
+        if index < len(pages) - 1 and len(page) != PAGE_SIZE:
+            raise ValueError("Incomplete GitHub inventory pagination")
+        if any(not isinstance(item, dict) for item in page):
+            raise ValueError("Malformed GitHub inventory record")
+        yield from page
+
+
+def matching_inventory(tag, tag_pages, release_pages):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("Invalid release tag")
-    for pages in (tag_pages, release_pages):
-        if not isinstance(pages, list) or not pages or any(
-            not isinstance(page, list) for page in pages
-        ):
-            raise ValueError("Incomplete GitHub release or tag inventory")
-    for page in tag_pages:
-        for item in page:
-            if item["name"] == tag:
-                raise ValueError(f"Git tag {tag} already exists")
-    releases = [item for page in release_pages for item in page]
-    for release in releases:
-        name, draft, release_id = release["tag_name"], release["draft"], release["id"]
-        if type(draft) is not bool or type(release_id) is not int:
-            raise ValueError("Unexpected GitHub release record")
-        if name == tag and release_id != created_id:
-            kind = "Draft" if draft else "Published"
-            raise ValueError(f"{kind} release {tag} already exists")
-    # This preserved draft is a positive visibility check. An empty listing can
-    # mean the API caller cannot see drafts, even when the request succeeds.
-    if not any(item["tag_name"] == "v2.7.2" and item["draft"] for item in releases):
+
+    tags = []
+    for item in inventory_records(tag_pages):
+        name = item.get("name")
+        commit = item.get("commit")
+        sha = commit.get("sha") if isinstance(commit, dict) else None
+        if not isinstance(name, str) or not name or not isinstance(sha, str) or not re.fullmatch(SHA_PATTERN, sha):
+            raise ValueError("Malformed GitHub tag record")
+        if name == tag:
+            tags.append(item)
+
+    releases = []
+    seen_ids = set()
+    legacy_draft_visible = False
+    for item in inventory_records(release_pages):
+        name, draft, release_id = item.get("tag_name"), item.get("draft"), item.get("id")
+        if (not isinstance(name, str) or not name or type(draft) is not bool
+                or type(release_id) is not int or release_id <= 0 or release_id in seen_ids):
+            raise ValueError("Malformed or duplicate GitHub release record")
+        seen_ids.add(release_id)
+        if name == tag:
+            releases.append(item)
+        if name == "v2.7.2" and draft:
+            legacy_draft_visible = True
+
+    if not legacy_draft_visible:
         raise ValueError("Cannot prove draft visibility: expected existing v2.7.2 draft")
-    if created_id is not None and not any(
-        item["id"] == created_id and item["tag_name"] == tag and item["draft"]
-        for item in releases
-    ):
-        raise ValueError("New draft missing from release inventory")
+    return tags, releases
+
+
+def check_release_slot_available(tag, tag_pages, release_pages):
+    tags, releases = matching_inventory(tag, tag_pages, release_pages)
+    if tags:
+        raise ValueError(f"Git tag {tag} already exists")
+    if releases:
+        kind = "Draft" if releases[0]["draft"] else "Published"
+        raise ValueError(f"{kind} release {tag} already exists")
+
+
+def verify_created_release(tag, expected_sha, created_id, tag_pages, release_pages):
+    if not re.fullmatch(SHA_PATTERN, expected_sha):
+        raise ValueError("Invalid source SHA")
+    if type(created_id) is not int or created_id <= 0:
+        raise ValueError("Invalid created release ID")
+    tags, releases = matching_inventory(tag, tag_pages, release_pages)
+    if len(tags) != 1:
+        raise ValueError(f"Expected exactly one Git tag {tag}; found {len(tags)}")
+    if tags[0]["commit"]["sha"] != expected_sha:
+        raise ValueError(f"Git tag {tag} points to a different source commit")
+    if len(releases) != 1:
+        raise ValueError(f"Expected exactly one release for {tag}; found {len(releases)}")
+    release = releases[0]
+    if release["id"] != created_id:
+        raise ValueError(f"Release ID for {tag} does not match the creation response")
+    if release["draft"] is not True or release.get("prerelease") is not True:
+        raise ValueError(f"Release {created_id} is not a draft prerelease")
+    if release.get("target_commitish") != expected_sha:
+        raise ValueError(f"Release {created_id} target SHA does not match the source commit")
+    if release.get("assets") != []:
+        raise ValueError(f"Release {created_id} has unexpected or unverified assets")
 
 
 def verify_artifacts(directory, sha, name, code, sign_digest):
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+    if not re.fullmatch(SHA_PATTERN, sha):
         raise ValueError("Invalid source SHA")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", name) or not re.fullmatch(r"[1-9][0-9]*", code):
         raise ValueError("Invalid release version identity")
@@ -59,11 +110,16 @@ def verify_artifacts(directory, sha, name, code, sign_digest):
 if __name__ == "__main__":
     try:
         command, *args = sys.argv[1:]
-        if command == "inventory":
-            tag, tags, releases, *created = args
-            check_inventory(tag, json.loads(Path(tags).read_text()),
-                            json.loads(Path(releases).read_text()),
-                            int(created[0]) if created else None)
+        if command in ("pre-creation", "post-creation"):
+            tag, tags, releases, *identity = args
+            inventories = tuple(json.loads(Path(path).read_text()) for path in (tags, releases))
+            if command == "pre-creation":
+                if identity:
+                    raise ValueError("Unexpected pre-creation arguments")
+                check_release_slot_available(tag, *inventories)
+            else:
+                sha, created_id = identity
+                verify_created_release(tag, sha, int(created_id), *inventories)
         elif command == "artifacts":
             directory, *identity = args
             verify_artifacts(Path(directory), *identity)

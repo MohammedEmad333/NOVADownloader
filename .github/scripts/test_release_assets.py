@@ -3,39 +3,112 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from release_assets import APK, check_inventory, verify_artifacts
+from release_assets import APK, check_release_slot_available, verify_artifacts, verify_created_release
 
 LEGACY = {"id": 12, "tag_name": "v2.7.2", "draft": True}
+TAG = "v2.7.3"
 SHA = "a" * 40
+OTHER_SHA = "b" * 40
+TAG_RECORD = {"name": TAG, "commit": {"sha": SHA}}
+CREATED_ID = 13
+CREATED = {
+    "id": CREATED_ID, "tag_name": TAG, "draft": True, "prerelease": True,
+    "target_commitish": SHA, "assets": [],
+}
 
 
-class ReleaseInventoryTest(unittest.TestCase):
-    def test_unused_version(self):
-        check_inventory("v2.7.3", [[{"name": "v2.3.0"}]], [[LEGACY]])
+class PreCreationTest(unittest.TestCase):
+    def test_unused_version_with_legacy_draft_visible(self):
+        check_release_slot_available(TAG, [[dict(TAG_RECORD, name="v2.3.0")]], [[LEGACY]])
 
     def test_existing_tag_on_later_page(self):
+        first_page = [dict(TAG_RECORD, name=f"v1.0.{index}") for index in range(100)]
         with self.assertRaisesRegex(ValueError, "Git tag"):
-            check_inventory("v2.7.3", [[], [{"name": "v2.7.3"}]], [[LEGACY]])
+            check_release_slot_available(TAG, [first_page, [TAG_RECORD]], [[LEGACY]])
 
     def test_existing_draft(self):
         with self.assertRaisesRegex(ValueError, "Draft release"):
-            check_inventory("v2.7.3", [[]], [[LEGACY], [
-                {"id": 13, "tag_name": "v2.7.3", "draft": True}]])
+            check_release_slot_available(TAG, [[]], [[LEGACY, CREATED]])
 
     def test_existing_published_release(self):
         with self.assertRaisesRegex(ValueError, "Published release"):
-            check_inventory("v2.7.3", [[]], [[LEGACY, {
-                "id": 13, "tag_name": "v2.7.3", "draft": False}]])
+            check_release_slot_available(TAG, [[]], [[LEGACY, dict(CREATED, draft=False)]])
 
-    def test_unknown_visibility_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "draft visibility"):
-            check_inventory("v2.7.3", [[]], [[]])
+    def test_missing_draft_visibility(self):
+        for releases in ([[]], [[dict(LEGACY, draft=False)]]):
+            with self.subTest(releases=releases), self.assertRaisesRegex(ValueError, "draft visibility"):
+                check_release_slot_available(TAG, [[]], releases)
 
-    def test_post_create_rejects_racing_draft(self):
-        created = {"id": 13, "tag_name": "v2.7.3", "draft": True}
-        check_inventory("v2.7.3", [[]], [[LEGACY, created]], 13)
+    def test_incomplete_pagination(self):
+        for tags, releases in (([], [[LEGACY]]), ([[], [TAG_RECORD]], [[LEGACY]]),
+                               ([[]], [[LEGACY], []])):
+            with self.subTest(tags=tags, releases=releases), self.assertRaisesRegex(ValueError, "Incomplete"):
+                check_release_slot_available(TAG, tags, releases)
+
+    def test_malformed_inventory(self):
+        for tags, releases in (([[{}]], [[LEGACY]]), ([{}], [[LEGACY]]),
+                               ([[]], [[dict(LEGACY, id=True)]]), ([[]], [[LEGACY, LEGACY]])):
+            with self.subTest(tags=tags, releases=releases), self.assertRaisesRegex(ValueError, "Malformed"):
+                check_release_slot_available(TAG, tags, releases)
+
+
+class PostCreationTest(unittest.TestCase):
+    def verify(self, *, tags=None, releases=None, release_id=CREATED_ID):
+        verify_created_release(TAG, SHA, release_id,
+                               [[TAG_RECORD]] if tags is None else tags,
+                               [[LEGACY, CREATED]] if releases is None else releases)
+
+    def test_accepts_new_tag_and_draft_for_exact_commit(self):
+        check_release_slot_available(TAG, [[]], [[LEGACY]])
+        self.verify()
+
+    def test_missing_tag_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "exactly one Git tag"):
+            self.verify(tags=[[]])
+
+    def test_duplicate_matching_tags_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "exactly one Git tag"):
+            self.verify(tags=[[TAG_RECORD, TAG_RECORD]])
+
+    def test_racing_tag_at_another_commit_is_rejected(self):
+        check_release_slot_available(TAG, [[]], [[LEGACY]])
+        with self.assertRaisesRegex(ValueError, "different source commit"):
+            self.verify(tags=[[dict(TAG_RECORD, commit={"sha": OTHER_SHA})]])
+
+    def test_racing_draft_with_same_tag_is_rejected(self):
+        check_release_slot_available(TAG, [[]], [[LEGACY]])
+        with self.assertRaisesRegex(ValueError, "exactly one release"):
+            self.verify(releases=[[LEGACY, CREATED, dict(CREATED, id=14)]])
+
+    def test_creation_response_with_unexpected_release_id_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "creation response"):
+            self.verify(release_id=14)
+
+    def test_published_release_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "not a draft prerelease"):
+            self.verify(releases=[[LEGACY, dict(CREATED, draft=False)]])
+
+    def test_non_prerelease_draft_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "not a draft prerelease"):
+            self.verify(releases=[[LEGACY, dict(CREATED, prerelease=False)]])
+
+    def test_mismatched_release_target_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "target SHA"):
+            self.verify(releases=[[LEGACY, dict(CREATED, target_commitish=OTHER_SHA)]])
+
+    def test_partial_draft_with_assets_is_rejected(self):
+        partial = dict(CREATED, assets=[{"name": APK}])
+        with self.assertRaisesRegex(ValueError, "assets"):
+            self.verify(releases=[[LEGACY, partial]])
         with self.assertRaisesRegex(ValueError, "Draft release"):
-            check_inventory("v2.7.3", [[]], [[LEGACY, created, dict(created, id=14)]], 13)
+            check_release_slot_available(TAG, [[]], [[LEGACY, partial]])
+
+    def test_incomplete_release_inventory_is_rejected(self):
+        for releases, error in (([], "Incomplete"), ([[LEGACY]], "exactly one release"),
+                                ([[CREATED]], "draft visibility"),
+                                ([[LEGACY, dict(CREATED, assets=None)]], "assets")):
+            with self.subTest(releases=releases), self.assertRaisesRegex(ValueError, error):
+                self.verify(releases=releases)
 
 
 class SignedArtifactTest(unittest.TestCase):
