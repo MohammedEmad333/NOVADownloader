@@ -54,6 +54,9 @@ dependencies {
 }
 
 tasks.withType(Test).configureEach {
+    // Use the same official Maven Central endpoint as Gradle for runtime SDK fixtures.
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+
     testLogging {
         events 'failed'
         exceptionFormat 'full'
