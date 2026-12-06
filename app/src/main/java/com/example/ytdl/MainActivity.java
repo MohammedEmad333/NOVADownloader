@@ -801,7 +801,12 @@ public class MainActivity extends Activity {
         return list;
     }
 
-    private void fetch(final String input) {
+    private void fetch(final String rawInput) {
+        final String input = PublicUrls.upgradeKnownShare(rawInput);
+        if (input.regionMatches(true, 0, "http://", 0, 7)) {
+            status.setText(tr("Use a secure HTTPS link.", "استخدم رابط HTTPS آمنًا."));
+            return;
+        }
         if (input.isEmpty()) {
             status.setText("Paste a link or type something to search.");
             return;

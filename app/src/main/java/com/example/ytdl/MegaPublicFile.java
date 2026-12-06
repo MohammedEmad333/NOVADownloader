@@ -10,7 +10,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -26,7 +25,6 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import okhttp3.Dns;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -63,10 +61,14 @@ final class MegaPublicFile {
     private static final java.util.regex.Pattern SHARE_LINK = java.util.regex.Pattern.compile(
             "(?i)(https://(?:www\\.)?mega\\.(?:nz|co\\.nz)/file/[A-Za-z0-9_-]{8,12})\\s*#\\s*([A-Za-z0-9_-](?:\\s*[A-Za-z0-9_-]){42})");
 
-    private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
-            .dns(new PublicDns())
-            .followSslRedirects(false)
-            .build();
+    private static final OkHttpClient HTTP = PublicUrls.client(true, MegaPublicFile::isMegaHost)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
+
+    private static boolean isMegaHost(String host) {
+        return host.equals("mega.nz") || host.endsWith(".mega.nz")
+                || host.equals("mega.co.nz") || host.endsWith(".mega.co.nz");
+    }
 
     static final class Link {
         final String handle;
@@ -456,8 +458,7 @@ final class MegaPublicFile {
             if (host == null) throw new IOException("Invalid secure MEGA download URL");
             host = host.toLowerCase(Locale.ROOT);
             while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
-            final boolean megaHost = host.equals("mega.nz") || host.endsWith(".mega.nz")
-                    || host.equals("mega.co.nz") || host.endsWith(".mega.co.nz");
+            final boolean megaHost = isMegaHost(host);
             final String scheme = url.getScheme();
             if ((! "https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
                     || !megaHost || url.getRawUserInfo() != null
@@ -468,7 +469,7 @@ final class MegaPublicFile {
             }
             final String normalized = "https://" + host + url.getRawPath()
                     + (url.getRawQuery() == null ? "" : "?" + url.getRawQuery());
-            return new URI(normalized).toASCIIString();
+            return PublicUrls.requireHttps(normalized);
         } catch (java.net.URISyntaxException bad) {
             throw new IOException("Invalid secure MEGA download URL");
         }
@@ -493,16 +494,4 @@ final class MegaPublicFile {
         }
     }
 
-    private static final class PublicDns implements Dns {
-        @Override public List<InetAddress> lookup(String hostname)
-                throws java.net.UnknownHostException {
-            final List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
-            for (InetAddress address : addresses) {
-                if (!PublicVideoLinks.isPublicAddress(address)) {
-                    throw new java.net.UnknownHostException("Non-public MEGA destination");
-                }
-            }
-            return addresses;
-        }
-    }
 }

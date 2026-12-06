@@ -25,6 +25,7 @@ import static org.junit.Assert.*;
 public class NetResumeTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
     private MockWebServer server;
+    private final okhttp3.OkHttpClient testHttp = new okhttp3.OkHttpClient();
     private final Net.Progress progress = (done, total) -> {};
     private final Net.Control control = () -> {};
 
@@ -44,7 +45,7 @@ public class NetResumeTest {
         server.enqueue(new MockResponse().setResponseCode(206)
                 .setHeader("Content-Range", "bytes 0-3/4").setBody("DATA"));
         File file = new File(folder.getRoot(), "first.part");
-        Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control);
+        Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control, testHttp);
         assertEquals("DATA", read(file));
         RecordedRequest request = server.takeRequest(3, TimeUnit.SECONDS);
         assertNotNull(request);
@@ -56,7 +57,7 @@ public class NetResumeTest {
                 .setHeader("Content-Range", "bytes 2-3/4").setBody("CD"));
         File file = new File(folder.getRoot(), "resume.part");
         Files.write(file.toPath(), "AB".getBytes(StandardCharsets.UTF_8));
-        Net.fetchToFile(server.url("/media").toString(), file, 4, progress, control);
+        Net.fetchToFile(server.url("/media").toString(), file, 4, progress, control, testHttp);
         assertEquals("ABCD", read(file));
         RecordedRequest request = server.takeRequest(3, TimeUnit.SECONDS);
         assertNotNull(request);
@@ -69,7 +70,7 @@ public class NetResumeTest {
         File file = new File(folder.getRoot(), "bad.part");
         Files.write(file.toPath(), "AB".getBytes(StandardCharsets.UTF_8));
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, 4, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, 4, progress, control, testHttp);
             fail("Wrong offset accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("resume range mismatch"));
@@ -83,7 +84,7 @@ public class NetResumeTest {
         File file = new File(folder.getRoot(), "truncated.part");
         Files.write(file.toPath(), "AB".getBytes(StandardCharsets.UTF_8));
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, 4, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, 4, progress, control, testHttp);
             fail("Incomplete file accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("HTTP 416 before partial was confirmed complete"));
@@ -95,7 +96,7 @@ public class NetResumeTest {
                 .setHeader("Content-Range", "bytes 1-3/4").setBody("BCD"));
         File file = new File(folder.getRoot(), "bad-first.part");
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control, testHttp);
             fail("Invalid first range accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("range mismatch"));
@@ -107,7 +108,7 @@ public class NetResumeTest {
         server.enqueue(new MockResponse().setResponseCode(206).setBody("DATA"));
         File file = new File(folder.getRoot(), "missing-range.part");
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control, testHttp);
             fail("Missing Content-Range accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("range mismatch"));
@@ -120,7 +121,7 @@ public class NetResumeTest {
                 .setHeader("Content-Range", "bytes 0-1/4").setBody("ABCD"));
         File file = new File(folder.getRoot(), "overrun.part");
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control, testHttp);
             fail("Oversized body accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("206 body length"));
@@ -134,7 +135,7 @@ public class NetResumeTest {
         server.enqueue(new MockResponse().setResponseCode(206)
                 .setHeader("Content-Range", "bytes 2-3/4").setBody("CD"));
         File file = new File(folder.getRoot(), "short-chunk.part");
-        Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control);
+        Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control, testHttp);
         assertEquals("ABCD", read(file));
         assertNotNull(server.takeRequest(3, TimeUnit.SECONDS));
         RecordedRequest resumed = server.takeRequest(3, TimeUnit.SECONDS);
@@ -153,7 +154,7 @@ public class NetResumeTest {
                         + "/" + (chunk + 3)).setBody("XY"));
         File file = new File(folder.getRoot(), "changed-total.part");
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, -1, progress, control, testHttp);
             fail("Changed total length accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("stream length changed between chunks"));
@@ -167,7 +168,7 @@ public class NetResumeTest {
         File file = new File(folder.getRoot(), "conflicting-416.part");
         Files.write(file.toPath(), "AB".getBytes(StandardCharsets.UTF_8));
         try {
-            Net.fetchToFile(server.url("/media").toString(), file, 2, progress, control);
+            Net.fetchToFile(server.url("/media").toString(), file, 2, progress, control, testHttp);
             fail("Contradictory server total accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("HTTP 416 before partial was confirmed complete"));
@@ -181,7 +182,7 @@ public class NetResumeTest {
         File file = new File(folder.getRoot(), "unverified-416.part");
         Files.write(file.toPath(), "DONE".getBytes(StandardCharsets.UTF_8));
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, 4, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, 4, progress, control, testHttp);
             fail("Unverified 416 was treated as complete");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("HTTP 416 before partial"));
@@ -195,7 +196,7 @@ public class NetResumeTest {
         File file = new File(folder.getRoot(), "malformed-416.part");
         Files.write(file.toPath(), "DONE".getBytes(StandardCharsets.UTF_8));
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, 4, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, 4, progress, control, testHttp);
             fail("Malformed 416 total accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("HTTP 416 before partial"));
@@ -207,7 +208,7 @@ public class NetResumeTest {
                 .setHeader("Content-Range", "items 0-3/4").setBody("DATA"));
         File file = new File(folder.getRoot(), "bad-unit.part");
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
             fail("Wrong range unit accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("range mismatch"));
@@ -221,7 +222,7 @@ public class NetResumeTest {
         server.enqueue(new MockResponse().setResponseCode(206)
                 .setHeader("Content-Range", "bytes 0-3/4").setBody("DATA"));
         File file = new File(folder.getRoot(), "rate-limited.part");
-        Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+        Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
         assertEquals("DATA", read(file));
         assertNotNull(server.takeRequest(3, TimeUnit.SECONDS));
         assertNotNull(server.takeRequest(3, TimeUnit.SECONDS));
@@ -242,7 +243,7 @@ public class NetResumeTest {
                 .setChunkedBody("ABC", 2));
         File file = new File(folder.getRoot(), "short-200.part");
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, 4, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, 4, progress, control, testHttp);
             fail("Unexpectedly short HTTP 200 accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("stream changed since it was queued")
@@ -259,7 +260,7 @@ public class NetResumeTest {
                 .setHeader("Content-Range", "bytes 0-3/4")
                 .setBody("DATA"));
         File file = new File(folder.getRoot(), "identity.part");
-        Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+        Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
         final RecordedRequest request = server.takeRequest(3, TimeUnit.SECONDS);
         assertNotNull(request);
         assertEquals("identity", request.getHeader("Accept-Encoding"));
@@ -273,7 +274,7 @@ public class NetResumeTest {
                 .setBody("DATA"));
         File file = new File(folder.getRoot(), "compressed-range.part");
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
             fail("Compressed 206 should not be appended");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("Content-Encoding"));
@@ -288,7 +289,7 @@ public class NetResumeTest {
                 .setBody("DATA"));
         File file = new File(folder.getRoot(), "compressed-full.part");
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
             fail("Compressed response should not be saved as media bytes");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("Content-Encoding"));
@@ -310,7 +311,7 @@ public class NetResumeTest {
                 .setBody("XY"));
         File file = new File(folder.getRoot(), "changed-etag.part");
         try {
-            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+            Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
             fail("Changed ETag between chunks should not be accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("ETag changed"));
@@ -338,7 +339,7 @@ public class NetResumeTest {
                 .setHeader("ETag", "\"stable\"")
                 .setBody("XY"));
         File file = new File(folder.getRoot(), "stable-etag.part");
-        Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control);
+        Net.fetchToFile(server.url("/file").toString(), file, -1, progress, control, testHttp);
         assertEquals(chunk + 2L, file.length());
         assertNotNull(server.takeRequest(3, TimeUnit.SECONDS));
         final RecordedRequest second = server.takeRequest(3, TimeUnit.SECONDS);
@@ -374,7 +375,7 @@ public class NetResumeTest {
         };
         try {
             Net.fetchToFile(server.url("/media").toString(), partial, 8,
-                    progress, pauseAfterFirst);
+                    progress, pauseAfterFirst, testHttp);
             fail("expected pause");
         } catch (Net.Paused expected) {
             assertEquals("ABCD", read(partial));
@@ -386,7 +387,7 @@ public class NetResumeTest {
                 .setBody("WXYZ"));
         try {
             Net.fetchToFile(server.url("/media").toString(), partial, 8,
-                    progress, control);
+                    progress, control, testHttp);
             fail("changed ETag accepted");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("ETag changed"));

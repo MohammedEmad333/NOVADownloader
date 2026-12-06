@@ -17,7 +17,7 @@ final class LinkParser {
         final String megaLink = MegaPublicFile.findShareUrl(value);
         if (megaLink != null) return megaLink;
 
-        final String trimmed = value.trim();
+        final String trimmed = PublicUrls.upgradeKnownShare(value.trim());
         if (MegaPublicFile.isMegaUrl(trimmed)) {
             return MegaPublicFile.normalizeShareUrl(trimmed);
         }
@@ -25,7 +25,8 @@ final class LinkParser {
 
         final Matcher matcher = URL_IN_TEXT.matcher(value);
         while (matcher.find()) {
-            final String candidate = trimTrailingPunctuation(matcher.group());
+            final String candidate = PublicUrls.upgradeKnownShare(
+                    trimTrailingPunctuation(matcher.group()));
             if (isSupportedMediaLink(candidate)) return candidate;
         }
         return null;
@@ -46,7 +47,7 @@ final class LinkParser {
     }
 
     private static boolean isSupportedMediaLink(final String value) {
-        if (!(value.startsWith("http://") || value.startsWith("https://"))) return false;
+        if (!value.regionMatches(true, 0, "https://", 0, 8)) return false;
         if (MegaPublicFile.isMegaUrl(value)) {
             try {
                 MegaPublicFile.parse(value);

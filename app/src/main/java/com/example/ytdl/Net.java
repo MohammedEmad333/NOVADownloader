@@ -47,10 +47,13 @@ public final class Net {
     private static final long MAX_RETRY_AFTER_MS = 30_000L;
     private static final long STORAGE_RESERVE_BYTES = 32L * 1024 * 1024;
 
-    public static final OkHttpClient HTTP = new OkHttpClient.Builder()
+    public static final OkHttpClient HTTP = PublicUrls.client(true, host -> true)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build();
+
+    static final OkHttpClient NO_REDIRECT_HTTP = PublicUrls.client(false, host -> true)
+            .connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build();
 
     private Net() {
     }

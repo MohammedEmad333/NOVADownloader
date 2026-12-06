@@ -11,7 +11,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,7 +21,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-import okhttp3.Dns;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -44,11 +42,7 @@ final class PublicHls {
     private static final long STORAGE_RESERVE_BYTES = 48L * 1024 * 1024;
     private static final int MAX_REDIRECTS = 4;
 
-    private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
-            .dns(new PublicDns())
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build();
+    private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
 
     static final class Segment {
         final String url;
@@ -440,22 +434,7 @@ final class PublicHls {
     }
 
     private static String safeUrl(String input) throws IOException {
-        try {
-            final URI uri = new URI(input);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
-                    || uri.getRawUserInfo() != null || uri.getRawFragment() != null
-                    || uri.getPort() == 0 || uri.getHost().length() > 253) {
-                throw new IOException("HLS resources must use public HTTPS URLs");
-            }
-            final String host = uri.getHost().toLowerCase(Locale.ROOT);
-            if ("localhost".equals(host) || host.endsWith(".localhost")
-                    || host.endsWith(".local") || host.endsWith(".internal")) {
-                throw new IOException("Local HLS resources are not supported");
-            }
-            return uri.toASCIIString();
-        } catch (java.net.URISyntaxException invalid) {
-            throw new IOException("Invalid HLS URL", invalid);
-        }
+        return PublicUrls.requireHttps(input);
     }
 
     private static void ensureSpace(File file, long incoming) throws IOException {
@@ -516,16 +495,4 @@ final class PublicHls {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
-    private static final class PublicDns implements Dns {
-        @Override public List<InetAddress> lookup(String hostname)
-                throws java.net.UnknownHostException {
-            final List<InetAddress> addresses = Dns.SYSTEM.lookup(hostname);
-            for (InetAddress address : addresses) {
-                if (!PublicVideoLinks.isPublicAddress(address)) {
-                    throw new java.net.UnknownHostException("Non-public HLS destination");
-                }
-            }
-            return addresses;
-        }
-    }
 }

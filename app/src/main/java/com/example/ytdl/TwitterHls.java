@@ -35,8 +35,7 @@ final class TwitterHls {
     private static final long MAX_SEGMENT_BYTES = 64L * 1024 * 1024;
     private static final long MAX_TOTAL_BYTES = 1024L * 1024 * 1024;
     private static final long STORAGE_RESERVE_BYTES = 32L * 1024 * 1024;
-    private static final OkHttpClient HTTP = Net.HTTP.newBuilder()
-            .followRedirects(false).followSslRedirects(false).build();
+    private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
 
     static final class Segment {
         final String url;
