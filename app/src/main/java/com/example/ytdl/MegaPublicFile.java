@@ -297,6 +297,22 @@ final class MegaPublicFile {
         }
     }
 
+    static void ensureSpace(File target, long size, long encryptedBytes) throws IOException {
+        final File parent = target.getAbsoluteFile().getParentFile();
+        ensureSpace(parent.getUsableSpace(), size, encryptedBytes);
+    }
+
+    static void ensureSpace(long available, long size, long encryptedBytes) throws IOException {
+        if (size <= 0 || encryptedBytes < 0 || encryptedBytes > size) {
+            throw new Net.UnsafeResume("Invalid MEGA partial length");
+        }
+        // Subtraction keeps the comparison valid even when two copies would overflow long.
+        if (available < STORAGE_RESERVE || available - STORAGE_RESERVE < size
+                || available - STORAGE_RESERVE - size < size - encryptedBytes) {
+            throw new Net.StorageShortage("Not enough storage for the encrypted and verified MEGA video");
+        }
+    }
+
     /**
      * MEGA uses /start-end on its temporary encrypted download URL, rather
      * than relying on generic HTTP Range responses. Chunks are restartable.
@@ -308,6 +324,7 @@ final class MegaPublicFile {
         if (size <= 0) throw new IOException("Missing MEGA file length");
         long written = output.exists() ? output.length() : 0;
         if (written > size) throw new Net.UnsafeResume("MEGA partial exceeds file size");
+        ensureSpace(output, size, written);
         if (written == size) {
             progress.onProgress(written, size);
             return;
@@ -315,8 +332,9 @@ final class MegaPublicFile {
         try (FileOutputStream out = new FileOutputStream(output, true)) {
             while (written < size) {
                 control.checkpoint();
-                final long end = Math.min(size - 1, written + TRANSFER_CHUNK - 1L);
-                final long requested = end - written + 1;
+                ensureSpace(output, size, written);
+                final long requested = Math.min(size - written, TRANSFER_CHUNK);
+                final long end = written + requested - 1;
                 final HttpUrl base = HttpUrl.parse(safe);
                 if (base == null) throw new IOException("Invalid MEGA transfer endpoint");
                 final String segmentUrl = base.newBuilder()
@@ -365,13 +383,8 @@ final class MegaPublicFile {
         if (expectedSize <= 0 || encrypted.length() != expectedSize) {
             throw new Net.UnsafeResume("MEGA encrypted file is incomplete");
         }
+        ensureSpace(plaintext, expectedSize, expectedSize);
         final Key key = key(link.fullKey);
-        if (plaintext.getParentFile() != null) {
-            final long available = plaintext.getParentFile().getUsableSpace();
-            if (available > 0 && available < expectedSize + STORAGE_RESERVE) {
-                throw new IOException("Not enough storage to verify MEGA video");
-            }
-        }
         final SecretKeySpec aesKey = new SecretKeySpec(key.aes, "AES");
         final byte[] meta = new byte[16];
         final byte[] input = new byte[TRANSFER_CHUNK];
@@ -418,6 +431,7 @@ final class MegaPublicFile {
                 }
                 for (int i = 0; i < 16; i++) macBlock[i] = (byte) (meta[i] ^ chunkState[i]);
                 System.arraycopy(macCipher.doFinal(macBlock), 0, meta, 0, 16);
+                ensureSpace(plaintext, expectedSize - position, expectedSize - position);
                 out.write(clear);
                 position += size;
                 if (chunkNumber < 8) chunkNumber++;

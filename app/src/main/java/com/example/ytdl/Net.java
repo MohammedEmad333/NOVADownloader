@@ -440,6 +440,24 @@ public final class Net {
         }
     }
 
+    static byte[] readLimited(final InputStream input, final int limit, final String description)
+            throws IOException {
+        final java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        final byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer, 0, Math.min(buffer.length, limit - output.size() + 1))) != -1) {
+            if (count > limit - output.size()) throw new IOException(description + " is too large");
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
+    }
+
+    static final class StorageShortage extends IOException {
+        StorageShortage(String message) {
+            super(message);
+        }
+    }
+
     /** Bounded-retry exhaustion that should be user-recoverable, not destructive. */
     static boolean isRecoverableInterruption(final Exception error) {
         if (!(error instanceof IOException) || error instanceof UnsafeResume) return false;

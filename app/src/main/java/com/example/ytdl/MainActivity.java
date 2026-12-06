@@ -835,8 +835,9 @@ public class MainActivity extends Activity {
                 }
 
                 if (Spotify.isSpotifyUrl(input)) {
-                    final List<Spotify.Match> matches = Spotify.resolveAll(input);
-                    if (matches.size() == 1) {
+                    final Spotify.Result spotify = Spotify.resolveWithSummary(input);
+                    final List<Spotify.Match> matches = spotify.matches;
+                    if (!spotify.collection) {
                         final Spotify.Match match = matches.get(0);
                         final StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, match.youtubeUrl);
                         main.post(() -> {
@@ -852,8 +853,12 @@ public class MainActivity extends Activity {
                                     match.artist, match.coverUrl));
                         }
                         main.post(() -> {
-                            if (searchLoadGate.isCurrent(generation))
-                                showCollection("Spotify collection", entries, true);
+                            if (!searchLoadGate.isCurrent(generation)) return;
+                            showCollection(tr("Spotify collection", "مجموعة Spotify"), entries, true);
+                            status.append("\n" + tr("Metadata found: ", "بيانات متاحة: ")
+                                    + spotify.metadataCount + tr(" · No match: ", " · دون مطابقة: ")
+                                    + spotify.unmatched + tr(" · Missing metadata: ", " · بيانات غير متاحة: ")
+                                    + spotify.missingMetadata);
                         });
                     }
                     return;

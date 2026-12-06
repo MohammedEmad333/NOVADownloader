@@ -33,13 +33,19 @@ final class TwitterHls {
     private static final int MAX_MANIFEST_BYTES = 256 * 1024;
     private static final int MAX_SEGMENTS = 512;
     private static final long MAX_SEGMENT_BYTES = 64L * 1024 * 1024;
+    private static final long MAX_DURATION_SECONDS = 4L * 60 * 60;
     private static final long MAX_TOTAL_BYTES = 1024L * 1024 * 1024;
     private static final long STORAGE_RESERVE_BYTES = 32L * 1024 * 1024;
     private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
 
     static final class Segment {
         final String url;
-        Segment(String url) { this.url = url; }
+        final double duration;
+
+        Segment(String url, double duration) {
+            this.url = url;
+            this.duration = duration;
+        }
     }
 
     static final class Playlist {
@@ -130,7 +136,8 @@ final class TwitterHls {
         }
         final List<Segment> segments = new ArrayList<>();
         final String[] lines = raw.replace("\r", "").split("\n");
-        boolean durationSeen = false;
+        double pendingDuration = 0;
+        double totalDuration = 0;
         boolean ended = false;
         for (String original : lines) {
             final String line = original.trim();
@@ -152,20 +159,29 @@ final class TwitterHls {
             }
             if (ended && !line.startsWith("#")) throw new IOException("HLS content after end");
             if (line.startsWith("#EXTINF:")) {
-                if (durationSeen) throw new IOException("Duplicate HLS segment duration");
-                durationSeen = true;
+                if (pendingDuration > 0) throw new IOException("Duplicate HLS segment duration");
+                try {
+                    pendingDuration = Double.parseDouble(line.substring(8).split(",", 2)[0]);
+                } catch (NumberFormatException invalid) {
+                    throw new IOException("Invalid HLS segment duration");
+                }
+                if (!Double.isFinite(pendingDuration) || pendingDuration <= 0 || pendingDuration > 600) {
+                    throw new IOException("HLS segment duration is outside the supported range");
+                }
             } else if (line.startsWith("#")) {
                 continue;
             } else {
-                if (!durationSeen) throw new IOException("HLS segment missing duration");
+                if (pendingDuration <= 0) throw new IOException("HLS segment missing duration");
                 final String segment = resolve(url, line);
                 if (!safeSegment(segment)) throw new IOException("Unsupported HLS segment");
                 if (segments.size() >= MAX_SEGMENTS) throw new IOException("Too many HLS segments");
-                segments.add(new Segment(segment));
-                durationSeen = false;
+                totalDuration += pendingDuration;
+                if (totalDuration > MAX_DURATION_SECONDS) throw new IOException("HLS duration limit exceeded");
+                segments.add(new Segment(segment, pendingDuration));
+                pendingDuration = 0;
             }
         }
-        if (durationSeen || !ended || segments.isEmpty()) {
+        if (pendingDuration > 0 || !ended || segments.isEmpty()) {
             throw new IOException("Incomplete HLS media playlist");
         }
         return new Playlist(url, segments, sha256(url + "\n" + raw));
@@ -212,17 +228,21 @@ final class TwitterHls {
         }
 
         long total = 0;
-        final StringBuilder local = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n"
-                + "#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n");
+        final long targetDuration = (long) Math.ceil(playlist.segments.stream()
+                .mapToDouble(segment -> segment.duration).max().orElse(1));
+        final StringBuilder local = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n")
+                .append("#EXT-X-TARGETDURATION:").append(targetDuration)
+                .append("\n#EXT-X-MEDIA-SEQUENCE:0\n");
         for (int i = 0; i < playlist.segments.size(); i++) {
             checkpoint.checkpoint();
             final File segment = new File(dir, String.format(Locale.US, "%04d.ts", i));
             if (!segment.isFile() || segment.length() <= 0) {
-                downloadSegment(playlist.segments.get(i).url, segment, checkpoint);
+                downloadSegment(playlist.segments.get(i).url, segment, checkpoint, MAX_TOTAL_BYTES - total);
             }
             total += segment.length();
-            if (total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
-            local.append("#EXTINF:1.0,\n").append(segment.getName()).append('\n');
+            if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
+            local.append("#EXTINF:").append(playlist.segments.get(i).duration)
+                    .append(",\n").append(segment.getName()).append('\n');
         }
         local.append("#EXT-X-ENDLIST\n");
         final File manifest = new File(dir, "local.m3u8");
@@ -234,6 +254,14 @@ final class TwitterHls {
             throws IOException {
         checkpoint.checkpoint();
         final File output = new File(context.getCacheDir(), "m-" + id + ".mp4");
+        long cachedBytes = 0;
+        final File[] segments = manifest.getParentFile().listFiles();
+        if (segments != null) {
+            for (File segment : segments) {
+                if (segment.isFile() && segment.getName().endsWith(".ts")) cachedBytes += segment.length();
+            }
+        }
+        ensureSpace(output, cachedBytes);
         // File-only protocol: FFmpeg never fetches remote segments or playlist URLs.
         final String cmd = "-y -protocol_whitelist file -allowed_extensions ALL -i "
                 + quote(manifest.getAbsolutePath())
@@ -248,8 +276,9 @@ final class TwitterHls {
         return output;
     }
 
-    private static void downloadSegment(String url, File target, Net.Control checkpoint)
+    private static void downloadSegment(String url, File target, Net.Control checkpoint, long remainingBytes)
             throws IOException {
+        final long limit = Math.min(remainingBytes, MAX_SEGMENT_BYTES);
         if (!safeSegment(url)) throw new IOException("Unsafe X HLS segment");
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) throw new IOException("Cannot reset incomplete segment");
@@ -259,7 +288,7 @@ final class TwitterHls {
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("HLS segment HTTP " + response.code());
             }
-            if (response.body().contentLength() > MAX_SEGMENT_BYTES) {
+            if (response.body().contentLength() > limit) {
                 throw new IOException("HLS segment too large");
             }
             final byte[] buffer = new byte[64 * 1024];
@@ -270,7 +299,7 @@ final class TwitterHls {
                 while ((read = in.read(buffer)) != -1) {
                     checkpoint.checkpoint();
                     written += read;
-                    if (written > MAX_SEGMENT_BYTES) throw new IOException("HLS segment too large");
+                    if (written > limit) throw new IOException("HLS segment too large");
                     ensureSpace(part, read);
                     out.write(buffer, 0, read);
                 }
@@ -291,7 +320,7 @@ final class TwitterHls {
         final long available = new StatFs(file.getParentFile().getAbsolutePath())
                 .getAvailableBytes();
         if (available < incoming + STORAGE_RESERVE_BYTES) {
-            throw new IOException("Not enough storage space for HLS");
+            throw new Net.StorageShortage("Not enough storage space for HLS");
         }
     }
 

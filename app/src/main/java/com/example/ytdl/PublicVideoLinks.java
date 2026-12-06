@@ -40,7 +40,6 @@ final class PublicVideoLinks {
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
-    static final OkHttpClient DOWNLOAD_HTTP = Net.HTTP;
 
     static final class Video {
         final String url;
@@ -119,7 +118,7 @@ final class PublicVideoLinks {
                     || "application/x-mpegurl".equals(mediaType)
                     || isManifestUrl(finalUrl)) {
                 final List<Video> variants = PublicHls.variants(finalUrl,
-                        new String(response.body().source().readByteArray(MAX_HTML_BYTES + 1L),
+                        new String(Net.readLimited(response.body().byteStream(), PublicHls.MAX_MANIFEST_BYTES, "HLS manifest"),
                                 java.nio.charset.StandardCharsets.UTF_8));
                 return new Result(fileTitle(finalUrl), variants);
             }
@@ -127,10 +126,7 @@ final class PublicVideoLinks {
                     && !"application/xhtml+xml".equals(mediaType)) {
                 throw new IOException("The link is not a downloadable video or HTML video page");
             }
-            final byte[] data = response.body().source().readByteArray(MAX_HTML_BYTES + 1L);
-            if (data.length > MAX_HTML_BYTES) {
-                throw new IOException("The video page is too large to inspect safely");
-            }
+            final byte[] data = Net.readLimited(response.body().byteStream(), MAX_HTML_BYTES, "Media page");
             final String html = new String(data, java.nio.charset.StandardCharsets.UTF_8);
             final Result parsed = parseHtml(finalUrl, html);
             final List<Video> resolved = new ArrayList<>();

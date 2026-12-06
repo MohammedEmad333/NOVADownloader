@@ -1153,6 +1153,10 @@ public class DownloadService extends Service {
                     : null;
         } catch (final Net.Cancelled e) {
             task.state = State.CANCELLED;
+        } catch (final Net.StorageShortage e) {
+            task.state = task.cancelled ? State.CANCELLED : State.PAUSED;
+            task.error = task.cancelled ? null : NovaPreferences.text(this,
+                    e.getMessage(), "مساحة التخزين غير كافية. حرّر بعض المساحة ثم استأنف التنزيل.");
         } catch (final Net.UnsafeResume e) {
             // Do not append a different HTTP representation or discard the
             // original partial. Explicit Retry will clear it and start fresh.
@@ -1353,8 +1357,8 @@ public class DownloadService extends Service {
                 task.expectedVideoBytes = total;
             }
             report(task, done, total);
-        }, control, task.spec.kind == Kind.DIRECT
-                ? PublicVideoLinks.DOWNLOAD_HTTP : Net.HTTP);
+        }, control, TwitterVideo.isPostUrl(task.pageUrl)
+                ? TwitterVideo.VIDEO_HTTP : Net.HTTP);
 
         if (task.spec.kind == Kind.MP3) {
             control.checkpoint();
@@ -1549,12 +1553,12 @@ public class DownloadService extends Service {
         update(task);
         save(this);
 
-        final boolean hasCover = downloadCover(task.coverUrl, cover);
+        final boolean hasCover = CoverDownload.fetch(task.coverUrl, cover, control);
         control.checkpoint();
-        final StringBuilder command = new StringBuilder("-y -i ")
+        final StringBuilder command = new StringBuilder("-y -protocol_whitelist file -i ")
                 .append(q(source.getAbsolutePath())).append(' ');
         if (hasCover) {
-            command.append("-i ").append(q(cover.getAbsolutePath())).append(' ')
+            command.append("-protocol_whitelist file -i ").append(q(cover.getAbsolutePath())).append(' ')
                     .append("-map 0:a:0 -map 1:v:0 -c:v mjpeg -disposition:v attached_pic ");
         } else {
             command.append("-map 0:a:0 -vn ");
@@ -1565,8 +1569,14 @@ public class DownloadService extends Service {
                 .append("-metadata artist=").append(q(meta(task.artist))).append(' ')
                 .append(q(output.getAbsolutePath()));
 
-        final FFmpegSession session = FFmpegKit.execute(command.toString());
-        if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.exists()) {
+        FFmpegSession session = FFmpegKit.execute(command.toString());
+        if (hasCover && (!ReturnCode.isSuccess(session.getReturnCode()) || output.length() == 0)) {
+            control.checkpoint();
+            final String audioInput = "-y -protocol_whitelist file -i " + q(source.getAbsolutePath())
+                    + " -map 0:a:0 -vn ";
+            session = FFmpegKit.execute(audioInput + command.substring(command.indexOf("-c:a")));
+        }
+        if (!ReturnCode.isSuccess(session.getReturnCode()) || output.length() == 0) {
             throw new IOException("MP3 conversion failed");
         }
 
@@ -1574,23 +1584,6 @@ public class DownloadService extends Service {
         task.state = State.SAVING;
         update(task);
         task.outputUri = publishAudio(output, task.title + ".mp3", control).toString();
-    }
-
-    private boolean downloadCover(final String url, final File out) {
-        if (url == null || url.isEmpty()) return false;
-        try (okhttp3.Response response = Net.HTTP.newCall(new okhttp3.Request.Builder()
-                .url(url).header("User-Agent", Net.USER_AGENT).build()).execute()) {
-            if (!response.isSuccessful() || response.body() == null) return false;
-            try (InputStream in = response.body().byteStream();
-                 OutputStream dest = new FileOutputStream(out)) {
-                final byte[] buffer = new byte[32 * 1024];
-                int n;
-                while ((n = in.read(buffer)) > 0) dest.write(buffer, 0, n);
-            }
-            return out.length() > 0;
-        } catch (final Exception ignored) {
-            return false;
-        }
     }
 
     private Uri publishAudio(final File source, final String displayName,

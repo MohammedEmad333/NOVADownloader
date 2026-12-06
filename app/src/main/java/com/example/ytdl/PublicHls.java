@@ -34,7 +34,7 @@ import okhttp3.Response;
  * FFmpeg sees only the completed local playlist and local segment files.
  */
 final class PublicHls {
-    private static final int MAX_MANIFEST_BYTES = 256 * 1024;
+    static final int MAX_MANIFEST_BYTES = 256 * 1024;
     private static final int MAX_SEGMENTS = 2048;
     private static final long MAX_SEGMENT_BYTES = 64L * 1024 * 1024;
     private static final long MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024;
@@ -246,10 +246,10 @@ final class PublicHls {
             final Segment item = playlist.segments.get(i);
             final File segment = new File(dir, String.format(Locale.US, "%04d.ts", i));
             if (!segment.isFile() || segment.length() <= 0) {
-                downloadSegment(item.url, segment, control);
+                downloadSegment(item.url, segment, control, MAX_TOTAL_BYTES - total);
             }
             total += segment.length();
-            if (total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
+            if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
             done += segment.length();
             progress.onProgress(done, -1);
             local.append("#EXTINF:")
@@ -346,7 +346,7 @@ final class PublicHls {
     }
 
     private static String fetchManifest(String url) throws IOException {
-        final Response response = execute(url, true);
+        final Response response = execute(url);
         try (Response close = response) {
             if (!close.isSuccessful() || close.body() == null) {
                 throw new IOException("HLS manifest HTTP " + close.code());
@@ -354,23 +354,23 @@ final class PublicHls {
             if (close.body().contentLength() > MAX_MANIFEST_BYTES) {
                 throw new IOException("HLS manifest is too large");
             }
-            final byte[] bytes = close.body().source().readByteArray(MAX_MANIFEST_BYTES + 1L);
-            if (bytes.length > MAX_MANIFEST_BYTES) throw new IOException("HLS manifest is too large");
+            final byte[] bytes = Net.readLimited(close.body().byteStream(), MAX_MANIFEST_BYTES, "HLS manifest");
             return new String(bytes, StandardCharsets.UTF_8);
         }
     }
 
     private static void downloadSegment(String url, File target,
-                                        Net.Control control) throws IOException {
+                                        Net.Control control, long remainingBytes) throws IOException {
+        final long limit = Math.min(remainingBytes, MAX_SEGMENT_BYTES);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
             throw new IOException("Cannot reset incomplete HLS segment");
         }
-        try (Response response = execute(url, false)) {
+        try (Response response = execute(url)) {
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("HLS segment HTTP " + response.code());
             }
-            if (response.body().contentLength() > MAX_SEGMENT_BYTES) {
+            if (response.body().contentLength() > limit) {
                 throw new IOException("HLS segment is too large");
             }
             final String encoding = response.header("Content-Encoding");
@@ -385,7 +385,7 @@ final class PublicHls {
                 while ((count = in.read(buffer)) != -1) {
                     control.checkpoint();
                     written += count;
-                    if (written > MAX_SEGMENT_BYTES) {
+                    if (written > limit) {
                         throw new IOException("HLS segment exceeds size limit");
                     }
                     ensureSpace(part, count);
@@ -402,7 +402,7 @@ final class PublicHls {
         }
     }
 
-    private static Response execute(String url, boolean manifest) throws IOException {
+    private static Response execute(String url) throws IOException {
         String current = safeUrl(url);
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
             final Request request = new Request.Builder().url(current)
@@ -441,7 +441,7 @@ final class PublicHls {
         final long available = new StatFs(file.getParentFile().getAbsolutePath())
                 .getAvailableBytes();
         if (available < incoming + STORAGE_RESERVE_BYTES) {
-            throw new IOException("Not enough storage for HLS video");
+            throw new Net.StorageShortage("Not enough storage for HLS video");
         }
     }
 

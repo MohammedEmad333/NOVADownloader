@@ -8,7 +8,6 @@ import org.schabi.newpipe.extractor.search.SearchInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 
 import java.io.IOException;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -18,9 +17,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import okhttp3.Call;
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
+import java.util.concurrent.TimeUnit;
 
 /** Resolves public Spotify metadata to matching YouTube sources. */
 public final class Spotify {
@@ -36,71 +38,117 @@ public final class Spotify {
     private static final Pattern NAME_THEN_TRACK_URI = Pattern.compile("(?is)\\\"name\\\"\\s*:\\s*\\\"([^\\\"]+)\\\".{0,500}?spotify:track:([A-Za-z0-9]+)");
     private static final Pattern TRACK_LINK = Pattern.compile("(?is)https://open\\.spotify\\.com/track/([A-Za-z0-9]+)");
 
+    private static final int MAX_HTML_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_JSON_BYTES = 64 * 1024;
+    private static final Pattern MEDIA_PATH =
+            Pattern.compile("/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(track|album|playlist)/([A-Za-z0-9]{1,64})/?");
+    private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP.newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS).build();
+
     private Spotify() {}
 
     public static boolean isSpotifyUrl(final String value) {
         if (value == null) return false;
-        final String lower = value.toLowerCase(Locale.US);
-        return lower.startsWith("https://open.spotify.com/")
-                || lower.startsWith("http://open.spotify.com/")
-                || lower.startsWith("https://spotify.link/")
-                || lower.startsWith("http://spotify.link/");
+        try {
+            return shareUrl(value) != null;
+        } catch (IOException invalid) {
+            return false;
+        }
+    }
+
+    private static HttpUrl shareUrl(String value) throws IOException {
+        final HttpUrl url = HttpUrl.get(PublicUrls.requireHttps(PublicUrls.upgradeKnownShare(value)));
+        if ("spotify.link".equals(url.host()) && url.encodedPath().matches("/[A-Za-z0-9]+/?")) {
+            return url;
+        }
+        if ("open.spotify.com".equals(url.host()) && MEDIA_PATH.matcher(url.encodedPath()).matches()) {
+            return url;
+        }
+        return null;
+    }
+
+    interface MatcherSource {
+        Match match(String title, String artist, String coverUrl) throws Exception;
+    }
+
+    static final class Result {
+        final List<Match> matches;
+        final int metadataCount;
+        final int unmatched;
+        final int missingMetadata;
+        final boolean collection;
+
+        Result(List<Match> matches, int metadataCount, int missingMetadata, boolean collection) {
+            this.matches = matches;
+            this.metadataCount = metadataCount;
+            this.unmatched = metadataCount - matches.size();
+            this.missingMetadata = missingMetadata;
+            this.collection = collection;
+        }
     }
 
     public static Match resolve(final String inputUrl) throws Exception {
-        final List<Match> all = resolveAll(inputUrl);
-        if (all.isEmpty()) throw new IOException("Spotify returned no tracks.");
-        return all.get(0);
+        return resolveWithSummary(inputUrl).matches.get(0);
     }
 
     public static List<Match> resolveAll(final String inputUrl) throws Exception {
-        final Page page = fetchPage(inputUrl);
-        final String finalUrl = page.finalUrl;
-        if (isTrackUrl(finalUrl)) {
-            final List<Match> one = new ArrayList<>();
-            one.add(resolveTrackPage(finalUrl, page.html));
-            return one;
+        return resolveWithSummary(inputUrl).matches;
+    }
+
+    static Result resolveWithSummary(String inputUrl) throws Exception {
+        return resolveWithSummary(inputUrl, HTTP, Spotify::match);
+    }
+
+    static Result resolveWithSummary(String inputUrl, Call.Factory calls, MatcherSource matcher)
+            throws Exception {
+        final HttpUrl initial = shareUrl(inputUrl);
+        if (initial == null) throw new IOException("Supported Spotify links: track, album and playlist.");
+        final Page page = fetchPage(initial, calls);
+        final Matcher path = MEDIA_PATH.matcher(page.finalUrl.encodedPath());
+        if (!"open.spotify.com".equals(page.finalUrl.host()) || !path.matches()) {
+            throw new IOException("Spotify short link did not resolve to public metadata.");
         }
-        if (!isCollectionUrl(finalUrl)) {
-            throw new IOException("Supported Spotify links: track, album and playlist.");
+        if ("track".equals(path.group(1))) {
+            return new Result(List.of(resolveTrackPage(page, calls, matcher)), 1, 0, false);
         }
 
-        final List<Track> tracks = extractCollection(finalUrl, page.html);
+        final Set<String> seen = new HashSet<>();
+        final List<Track> tracks = extractCollection(path.group(1), path.group(2), page.html, calls, seen);
         if (tracks.isEmpty()) {
-            throw new IOException("Spotify did not expose the album/playlist tracks.");
+            throw new IOException("Spotify exposed no usable track metadata ("
+                    + seen.size() + " identified tracks).");
         }
         final List<Match> matches = new ArrayList<>();
-        for (int i = 0; i < tracks.size() && i < COLLECTION_CAP; i++) {
-            final Track track = tracks.get(i);
+        for (final Track track : tracks) {
             try {
-                final Track metadata = enrichTrack(track);
-                matches.add(match(metadata.title, metadata.artist, metadata.coverUrl));
-            } catch (final Exception ignored) {
-                // One unavailable song should not discard the whole collection.
+                final Track metadata = enrichTrack(track, calls);
+                matches.add(matcher.match(metadata.title, metadata.artist, metadata.coverUrl));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw interrupted;
+            } catch (IOException | org.schabi.newpipe.extractor.exceptions.ExtractionException unavailable) {
+                // Count an unavailable match while keeping the other public tracks.
             }
         }
-        if (matches.isEmpty()) throw new IOException("No matching YouTube sources were found.");
-        return matches;
+        if (matches.isEmpty()) throw new IOException("No matching YouTube sources for "
+                + tracks.size() + " extracted Spotify tracks.");
+        return new Result(matches, tracks.size(), seen.size() - tracks.size(), true);
     }
 
-    private static Match resolveTrackPage(final String finalUrl, final String html) throws Exception {
-        String title = meta(html, OG_TITLE, OG_TITLE_REVERSED);
-        String description = meta(html, OG_DESCRIPTION, OG_DESCRIPTION_REVERSED);
+    private static Match resolveTrackPage(Page page, Call.Factory calls, MatcherSource matcher)
+            throws Exception {
+        String title = meta(page.html, OG_TITLE, OG_TITLE_REVERSED);
         if (title.isEmpty()) {
-            final Matcher titleMatcher = HTML_TITLE.matcher(html);
+            final Matcher titleMatcher = HTML_TITLE.matcher(page.html);
             if (titleMatcher.find()) title = decode(titleMatcher.group(1));
         }
-        if (title.isEmpty()) title = oEmbedTitle(finalUrl);
+        if (title.isEmpty()) title = oEmbedTitle(page.finalUrl, calls);
         title = cleanTitle(title);
-        description = cleanDescription(description);
         if (title.isEmpty()) throw new IOException("Spotify did not expose the track title.");
-        final String artist = artistFromDescription(title, description);
-        final String coverUrl = meta(html, OG_IMAGE, OG_IMAGE_REVERSED);
-        return match(title, artist, coverUrl);
-    }
-
-    private static Match match(final String title, final String artist) throws Exception {
-        return match(title, artist, "");
+        final String description = cleanDescription(meta(page.html, OG_DESCRIPTION, OG_DESCRIPTION_REVERSED));
+        return matcher.match(title, artistFromDescription(title, description),
+                meta(page.html, OG_IMAGE, OG_IMAGE_REVERSED));
     }
 
     private static Match match(final String title, final String artist, final String coverUrl) throws Exception {
@@ -146,28 +194,33 @@ public final class Spotify {
         return out;
     }
 
-    private static List<Track> extractCollection(final String finalUrl, final String originalHtml) throws IOException {
-        final String embedUrl = finalUrl.replace("open.spotify.com/", "open.spotify.com/embed/");
-        String html = originalHtml;
-        try { html += "\n" + fetchPage(embedUrl).html; } catch (final Exception ignored) {}
-
+    private static List<Track> extractCollection(String type, String id, String html,
+                                                 Call.Factory calls, Set<String> seen)
+            throws IOException {
         final List<Track> tracks = new ArrayList<>();
-        final Set<String> seen = new HashSet<>();
         collect(tracks, seen, html, TRACK_URI_THEN_NAME, false);
         collect(tracks, seen, html, NAME_THEN_TRACK_URI, true);
-
-        if (tracks.isEmpty()) {
-            final Matcher links = TRACK_LINK.matcher(html);
-            while (links.find() && tracks.size() < COLLECTION_CAP) {
-                final String id = links.group(1);
-                if (seen.add(id)) {
-                    try {
-                        final String url = "https://open.spotify.com/track/" + id;
-                        final Page trackPage = fetchPage(url);
-                        final Track track = trackMetadata(id, trackPage.html, "");
-                        if (!track.title.isEmpty()) tracks.add(track);
-                    } catch (final Exception ignored) {}
-                }
+        if (tracks.size() < COLLECTION_CAP) {
+            try {
+                final String embed = fetchPage(HttpUrl.get("https://open.spotify.com/embed/"
+                        + type + "/" + id), calls).html;
+                collect(tracks, seen, embed, TRACK_URI_THEN_NAME, false);
+                collect(tracks, seen, embed, NAME_THEN_TRACK_URI, true);
+                html += "\n" + embed;
+            } catch (IOException unavailable) {
+                if (tracks.isEmpty() && !TRACK_LINK.matcher(html).find()) throw unavailable;
+            }
+        }
+        final Matcher links = TRACK_LINK.matcher(html);
+        while (links.find() && seen.size() < COLLECTION_CAP) {
+            final String trackId = links.group(1);
+            if (!seen.add(trackId)) continue;
+            try {
+                final Page page = fetchPage(HttpUrl.get("https://open.spotify.com/track/" + trackId), calls);
+                final Track track = trackMetadata(trackId, page.html, "");
+                if (!track.title.isEmpty()) tracks.add(track);
+            } catch (IOException unavailable) {
+                // Keep the track ID in seen so missing metadata can be reported.
             }
         }
         return tracks;
@@ -179,16 +232,17 @@ public final class Spotify {
         while (matcher.find() && out.size() < COLLECTION_CAP) {
             final String id = nameFirst ? matcher.group(2) : matcher.group(1);
             final String name = decode(nameFirst ? matcher.group(1) : matcher.group(2));
-            if (seen.add(id) && !name.trim().isEmpty()) out.add(new Track(id, cleanTitle(name), "", ""));
+            final String title = cleanTitle(name);
+            if (!title.isEmpty() && seen.add(id)) out.add(new Track(id, title, "", ""));
         }
     }
 
-    private static Track enrichTrack(final Track track) {
+    private static Track enrichTrack(final Track track, Call.Factory calls) {
         if (!track.artist.isEmpty() && !track.coverUrl.isEmpty()) return track;
         try {
-            final Page page = fetchPage("https://open.spotify.com/track/" + track.id);
+            final Page page = fetchPage(HttpUrl.get("https://open.spotify.com/track/" + track.id), calls);
             return trackMetadata(track.id, page.html, track.title);
-        } catch (final Exception ignored) {
+        } catch (final IOException unavailable) {
             return track;
         }
     }
@@ -202,36 +256,44 @@ public final class Spotify {
         return new Track(id, title, artist, coverUrl);
     }
 
-    private static boolean isTrackUrl(final String url) {
-        return url.toLowerCase(Locale.US).contains("open.spotify.com/track/");
+    private static Page fetchPage(HttpUrl url, Call.Factory calls) throws IOException {
+        return fetch(url, calls, MAX_HTML_BYTES, false);
     }
 
-    private static boolean isCollectionUrl(final String url) {
-        final String lower = url.toLowerCase(Locale.US);
-        return lower.contains("open.spotify.com/album/") || lower.contains("open.spotify.com/playlist/");
-    }
-
-    private static Page fetchPage(final String url) throws IOException {
-        final Request request = new Request.Builder().url(url).header("User-Agent", Net.USER_AGENT).build();
-        try (Response response = Net.HTTP.newCall(request).execute()) {
-            if (!response.isSuccessful()) throw new IOException("Spotify returned HTTP " + response.code());
-            final ResponseBody body = response.body();
-            if (body == null) throw new IOException("Spotify returned an empty page.");
-            return new Page(response.request().url().toString(), body.string());
-        }
-    }
-
-    private static String oEmbedTitle(final String spotifyUrl) {
-        try {
-            final String encoded = URLEncoder.encode(spotifyUrl, StandardCharsets.UTF_8.name());
-            final Request request = new Request.Builder()
-                    .url("https://open.spotify.com/oembed?url=" + encoded)
+    private static Page fetch(HttpUrl url, Call.Factory calls, int limit, boolean json) throws IOException {
+        for (int redirects = 0; redirects <= 4; redirects++) {
+            final Request request = new Request.Builder().url(url)
                     .header("User-Agent", Net.USER_AGENT).build();
-            try (Response response = Net.HTTP.newCall(request).execute()) {
-                if (!response.isSuccessful() || response.body() == null) return "";
-                return decode(new JSONObject(response.body().string()).optString("title", ""));
+            try (Response response = calls.newCall(request).execute()) {
+                if (PublicUrls.isRedirect(response.code())) {
+                    final HttpUrl target = PublicUrls.redirectTarget(url, response.header("Location"));
+                    if (json ? !target.host().equals("open.spotify.com")
+                            || !target.encodedPath().equals("/oembed")
+                            : shareUrl(target.toString()) == null) {
+                        throw new IOException("Unexpected Spotify redirect destination");
+                    }
+                    url = target;
+                    continue;
+                }
+                if (!response.isSuccessful()) throw new IOException("Spotify returned HTTP " + response.code());
+                if (response.body() == null) throw new IOException("Spotify returned an empty response");
+                if (response.body().contentLength() > limit) throw new IOException("Spotify response is too large");
+                final byte[] body = Net.readLimited(response.body().byteStream(), limit, "Spotify response");
+                if (body.length == 0) throw new IOException("Spotify returned an empty response");
+                return new Page(url, new String(body, StandardCharsets.UTF_8));
             }
-        } catch (final Exception ignored) { return ""; }
+        }
+        throw new IOException("Too many Spotify redirects");
+    }
+
+    private static String oEmbedTitle(HttpUrl spotifyUrl, Call.Factory calls) throws IOException {
+        final HttpUrl url = HttpUrl.get("https://open.spotify.com/oembed").newBuilder()
+                .addQueryParameter("url", spotifyUrl.toString()).build();
+        try {
+            return decode(new JSONObject(fetch(url, calls, MAX_JSON_BYTES, true).html).optString("title", ""));
+        } catch (org.json.JSONException invalid) {
+            throw new IOException("Spotify returned invalid metadata JSON", invalid);
+        }
     }
 
     private static String artistFromDescription(final String title, final String description) {
@@ -299,8 +361,8 @@ public final class Spotify {
     }
 
     private static final class Page {
-        final String finalUrl;
+        final HttpUrl finalUrl;
         final String html;
-        Page(final String finalUrl, final String html) { this.finalUrl = finalUrl; this.html = html; }
+        Page(final HttpUrl finalUrl, final String html) { this.finalUrl = finalUrl; this.html = html; }
     }
 }
