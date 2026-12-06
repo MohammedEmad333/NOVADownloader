@@ -6,6 +6,7 @@
 | APK signing | Cryptographic signing of the APK so Android can validate it and determine upgrade compatibility. |
 | CD | Continuous delivery. NOVA can prepare a signed draft for review and requires separate publication approval. |
 | CI | Continuous integration. GitHub Actions runs tests and builds against repository commits. |
+| Completed output checkpoint | The optional per-task queue record for a ready-to-publish cache file. NOVA checks its kind, byte length and modification time before retrying publication. |
 | Data sync | Android foreground-service type used for downloads. Android 15+ limits its background runtime for apps targeting API 35+. |
 | DNS rebinding | A hostname returning different addresses over time. NOVA checks addresses used for connections to public resources. |
 | Download queue | The persisted tasks and states NOVA uses to schedule and recover downloads. |
@@ -24,4 +25,5 @@
 | Signing certificate | Public certificate identifying the APK signer. NOVA compares its SHA-256 digest against the established identity before creating a draft. |
 | Spotify metadata | Public track names, artists, cover references and collection membership used to propose YouTube matches. |
 | SSRF | Server-side request forgery. The same destination-validation concern applies when this client is induced to request unintended local or private destinations. |
+| Storage reserve | Free-space margin NOVA preserves on the volume it writes to. MediaStore publication holds 32 MiB in addition to the remaining output bytes. |
 | URL validation | Checks scheme, authority, credentials, port, destination and provider rules before requesting remote data. |

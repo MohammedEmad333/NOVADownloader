@@ -260,10 +260,14 @@ final class PublicHls {
         return manifest;
     }
 
+    static File outputFile(Context context, long id) {
+        return new File(context.getCacheDir(), "public-hls-" + id + ".mp4");
+    }
+
     static File remux(Context context, long id, File manifest,
                       Net.Control control) throws IOException {
         control.checkpoint();
-        final File output = new File(context.getCacheDir(), "public-hls-" + id + ".mp4");
+        final File output = outputFile(context, id);
         long cachedBytes = 0;
         final File dir = directory(context, id);
         final File[] segments = dir.listFiles();
@@ -306,7 +310,7 @@ final class PublicHls {
             }
         }
         dir.delete();
-        new File(context.getCacheDir(), "public-hls-" + id + ".mp4").delete();
+        outputFile(context, id).delete();
     }
 
     private static List<PublicVideoLinks.Video> variantsOnly(String url, String raw)

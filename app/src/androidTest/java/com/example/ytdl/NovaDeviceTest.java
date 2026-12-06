@@ -22,8 +22,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -131,6 +134,46 @@ public final class NovaDeviceTest {
             }
         } finally {
             if (row != null) resolver.delete(row, null, null);
+            Files.deleteIfExists(source.toPath());
+        }
+    }
+
+    @Test public void storageShortageRollsBackAnOwnedPendingRowOnAndroid() throws Exception {
+        final Context context = target();
+        final ContentResolver resolver = context.getContentResolver();
+        final PendingMediaLedger ledger = new PendingMediaLedger(context);
+        final Set<String> priorEntries = ledger.snapshot().stream()
+                .map(entry -> entry.uri).collect(Collectors.toSet());
+        final File source = File.createTempFile("nova-rollback-", ".mp3", context.getCacheDir());
+        final byte[] fixture = {4, 3, 2, 1};
+        final AtomicInteger probes = new AtomicInteger();
+        final AtomicReference<Uri> testRow = new AtomicReference<>();
+        try {
+            Files.write(source.toPath(), fixture);
+            final MediaPublication publication = new MediaPublication(context, () -> {
+                if (probes.incrementAndGet() == 1) return Long.MAX_VALUE;
+                for (PendingMediaLedger.Entry entry : ledger.snapshot()) {
+                    if (!priorEntries.contains(entry.uri)) {
+                        assertNull(testRow.get());
+                        testRow.set(Uri.parse(entry.uri));
+                    }
+                }
+                assertNotNull(testRow.get());
+                assertEquals(MediaStore.VOLUME_EXTERNAL_PRIMARY, MediaStore.getVolumeName(testRow.get()));
+                return 0;
+            });
+            assertThrows(Net.StorageShortage.class, () -> publication.audio(
+                    source, "nova-test-" + UUID.randomUUID() + ".mp3", () -> {}));
+            try (Cursor row = resolver.query(MediaStore.setIncludePending(testRow.get()),
+                    new String[]{MediaStore.MediaColumns.IS_PENDING}, null, null, null)) {
+                assertNotNull(row);
+                assertFalse(row.moveToFirst());
+            }
+            assertEquals(priorEntries, ledger.snapshot().stream()
+                    .map(entry -> entry.uri).collect(Collectors.toSet()));
+            assertArrayEquals(fixture, Files.readAllBytes(source.toPath()));
+        } finally {
+            if (testRow.get() != null) resolver.delete(testRow.get(), null, null);
             Files.deleteIfExists(source.toPath());
         }
     }

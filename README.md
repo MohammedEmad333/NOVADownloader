@@ -18,6 +18,23 @@ MEGA requires free space for remaining ciphertext, a full verified output and a
 32 MiB reserve in cache. Publication may require additional space. MP3 cover art
 is optional and limited to validated JPEG, PNG or WebP at up to 5 MiB.
 
+## MediaStore publication under storage pressure
+
+NOVA saves completed media to the primary shared-storage MediaStore volume. Before
+creating a pending row, it checks that the cache file can be read and that the
+destination has room for the whole file plus a 32 MiB reserve. During the copy
+it checks space for all remaining bytes at intervals of up to 4 MiB and verifies
+that the copied size matches the source before making the row visible.
+
+A storage shortage, including a confirmed Android storage-full error during
+publication, pauses the task. NOVA rolls back only that operation's pending row
+and retains its ledger marker if deletion cannot be confirmed. After freeing
+space, use **Resume** to publish the existing cache output again. This also
+preserves MEGA ciphertext and verified plaintext. The queue remembers the
+completed output across restarts, subject to the file still being present and
+matching the saved size and modification time. Cancel removes the task's cache
+files as usual.
+
 ## NOVA 2.7.2 development: MEGA metadata EOF fix
 
 - Fix the metadata response reader: Okio's exact-length `readByteArray(n)`

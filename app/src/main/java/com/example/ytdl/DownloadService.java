@@ -209,6 +209,53 @@ public class DownloadService extends Service {
         }
     }
 
+    enum PublicationSource {
+        VIDEO, MERGED, PUBLIC_HLS, MP3, SUBTITLE;
+
+        File file(Context context, Task task) {
+            switch (this) {
+                case VIDEO: return videoTemp(context, task);
+                case MERGED: return mergedTemp(context, task);
+                case PUBLIC_HLS: return PublicHls.outputFile(context, task.id);
+                case MP3: return mp3Temp(context, task);
+                case SUBTITLE: return subtitleTemp(context, task);
+                default: throw new AssertionError(this);
+            }
+        }
+    }
+
+    private static final class CompletedOutput {
+        final PublicationSource source;
+        final long bytes;
+        final long modifiedAt;
+
+        CompletedOutput(PublicationSource source, long bytes, long modifiedAt) {
+            this.source = source;
+            this.bytes = bytes;
+            this.modifiedAt = modifiedAt;
+        }
+
+        JSONObject toJson() throws JSONException {
+            return new JSONObject().put("source", source.name())
+                    .put("bytes", bytes).put("modifiedAt", modifiedAt);
+        }
+
+        static CompletedOutput fromJson(JSONObject json) {
+            if (json == null || json.optLong("bytes", 0) <= 0) return null;
+            try {
+                return new CompletedOutput(PublicationSource.valueOf(json.optString("source")),
+                        json.optLong("bytes"), json.optLong("modifiedAt", -1));
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+        }
+
+        boolean matches(File file) {
+            return file.isFile() && file.canRead() && file.length() == bytes
+                    && file.lastModified() == modifiedAt;
+        }
+    }
+
     /** A queued download. Mutable fields are volatile: the worker writes, the UI polls. */
     public static final class Task {
         public final long id;
@@ -234,6 +281,7 @@ public class DownloadService extends Service {
          */
         volatile long expectedVideoBytes = -1;
         volatile long expectedAudioBytes = -1;
+        private volatile CompletedOutput completedOutput;
 
         public volatile State state = State.QUEUED;
         public volatile long done;
@@ -274,6 +322,8 @@ public class DownloadService extends Service {
             o.put("coverUrl", coverUrl);
             o.put("expectedVideoBytes", expectedVideoBytes);
             o.put("expectedAudioBytes", expectedAudioBytes);
+            final CompletedOutput completed = completedOutput;
+            if (completed != null) o.put("completedOutput", completed.toJson());
             o.put("state", state.name());
             o.put("done", done);
             o.put("total", total);
@@ -293,6 +343,7 @@ public class DownloadService extends Service {
             t.coverUrl = o.optString("coverUrl", "");
             t.expectedVideoBytes = o.optLong("expectedVideoBytes", -1);
             t.expectedAudioBytes = o.optLong("expectedAudioBytes", -1);
+            t.completedOutput = CompletedOutput.fromJson(o.optJSONObject("completedOutput"));
             t.done = o.optLong("done", 0);
             t.total = o.optLong("total", -1);
             t.error = o.isNull("error") ? null : o.getString("error");
@@ -1098,7 +1149,6 @@ public class DownloadService extends Service {
     }
 
     private void process(final Task task) {
-        boolean preserveUnsafePartial = false;
         final Net.Control control = () -> {
             // A user cancel/pause must win over a simultaneous network loss.
             if (task.cancelled) throw new Net.Cancelled();
@@ -1110,27 +1160,45 @@ public class DownloadService extends Service {
                 throw new Net.NetworkBlocked();
             }
         };
+        process(task, control, new MediaPublication(this));
+    }
 
+    void process(Task task, Net.Control control, MediaPublication publication) {
+        boolean preserveUnsafePartial = false;
         try {
             control.checkpoint();
-            // Playlist items arrive with nothing but a page URL and an intention.
-            if (task.videoUrl == null) {
-                resolve(task);
-            }
-
-            try {
-                transfer(task, control);
-            } catch (final IOException e) {
-                // A paused task can sit for hours and YouTube's URLs don't last that long.
-                // The bytes on disk are still good — same itag, same content — so re-derive
-                // the URLs and carry on from where it stopped rather than starting over.
-                if (Net.isStale(e) && !task.cancelled && !task.pauseRequested) {
+            final CompletedOutput cached = task.completedOutput;
+            if (cached == null || !cached.matches(cached.source.file(this, task))) {
+                task.completedOutput = null;
+                // Playlist items arrive with nothing but a page URL and an intention.
+                if (task.videoUrl == null) resolve(task);
+                try {
+                    transfer(task, control);
+                } catch (IOException failure) {
+                    // Re-resolve expired URLs only while transferring.
+                    if (!Net.isStale(failure) || task.cancelled || task.pauseRequested) {
+                        throw failure;
+                    }
                     resolve(task);
                     transfer(task, control);
-                } else {
-                    throw e;
                 }
             }
+
+            control.checkpoint();
+            final CompletedOutput output = task.completedOutput;
+            if (output == null) throw new IOException("Completed cache file is unavailable");
+            final File source = output.source.file(this, task);
+            if (!output.matches(source)) throw new IOException("Completed cache file changed");
+            task.state = State.SAVING;
+            save(this);
+            update(task);
+            final Uri row = output.source == PublicationSource.MP3
+                    ? publication.audio(source, task.title + ".mp3", control)
+                    : publication.download(source, task.title + "." + task.extension,
+                            task.mimeType, control);
+            task.outputUri = row.toString();
+            task.error = null;
+            task.completedOutput = null;
 
             // A late Android timeout may land between publishing and the last
             // task state update. Completed media still wins: no false PAUSED
@@ -1150,6 +1218,9 @@ public class DownloadService extends Service {
             task.state = task.cancelled ? State.CANCELLED : State.PAUSED;
             task.error = task.cancelled ? null : NovaPreferences.text(this,
                     e.getMessage(), "مساحة التخزين غير كافية. حرّر بعض المساحة ثم استأنف التنزيل.");
+        } catch (final MediaPublication.DestinationUnavailable e) {
+            task.state = task.cancelled ? State.CANCELLED : State.PAUSED;
+            task.error = task.cancelled ? null : e.getMessage();
         } catch (final Net.UnsafeResume e) {
             // Do not append a different HTTP representation or discard the
             // original partial. Explicit Retry will clear it and start fresh.
@@ -1169,13 +1240,14 @@ public class DownloadService extends Service {
                     : recoverable && task.state == State.PAUSED
                     ? "Transfer interrupted. Tap Resume to try again." : null;
         } finally {
-            // Preserve a rejected partial for inspection until the user
+            // Preserve a rejected partial or completed source until the user
             // explicitly chooses Retry. Cancel always retains deletion semantics.
-            if (!keepTempFilesAfter(task.state, preserveUnsafePartial)) {
-                deleteTemps(this, task);
-            }
-            update(task);
+            final boolean retainCompleted = task.state == State.FAILED && task.completedOutput != null;
+            final boolean clean = !retainCompleted && !keepTempFilesAfter(task.state, preserveUnsafePartial);
+            if (clean) task.completedOutput = null;
             save(this);
+            if (clean) deleteTemps(this, task);
+            update(task);
         }
     }
 
@@ -1374,24 +1446,14 @@ public class DownloadService extends Service {
             mux(video, audio, merged, control);
             control.checkpoint();
 
-            task.state = State.SAVING;
-            update(task);
-            task.outputUri = publish(merged, task.title + ".mp4", "video/mp4",
-                    control).toString();
+            task.extension = "mp4";
+            task.mimeType = "video/mp4";
+            preparePublication(task, PublicationSource.MERGED);
         } else {
-            control.checkpoint();
-            task.state = State.SAVING;
-            update(task);
-            task.outputUri = publish(video, task.title + "." + task.extension,
-                    task.mimeType, control).toString();
+            preparePublication(task, PublicationSource.VIDEO);
         }
     }
 
-    /**
-     * MEGA chunks are encrypted at rest until a complete MAC verification passes.
-     * Re-inspect the public share on every attempt so temporary download URLs
-     * can expire without invalidating the durable queue task.
-     */
     private void transferPublicHls(final Task task, final Net.Control control) throws Exception {
         stage(task, State.VIDEO);
         final File manifest = PublicHls.download(this, task.id, task.videoUrl,
@@ -1399,16 +1461,16 @@ public class DownloadService extends Service {
         control.checkpoint();
         task.state = State.MERGING;
         update(task);
-        final File output = PublicHls.remux(this, task.id, manifest, control);
-        control.checkpoint();
-        task.state = State.SAVING;
+        PublicHls.remux(this, task.id, manifest, control);
         task.extension = "mp4";
         task.mimeType = "video/mp4";
-        update(task);
-        task.outputUri = publish(output, task.title + ".mp4", "video/mp4",
-                control).toString();
+        preparePublication(task, PublicationSource.PUBLIC_HLS);
     }
 
+    /**
+     * MEGA chunks are encrypted at rest until Meta-MAC verification passes.
+     * Re-inspect the public share when more transfer or verification work is needed.
+     */
     private void transferMega(final Task task, final Net.Control control) throws Exception {
         stage(task, State.RESOLVING);
         final MegaPublicFile.Info info = MegaPublicFile.inspect(task.pageUrl);
@@ -1432,11 +1494,7 @@ public class DownloadService extends Service {
         update(task);
         MegaPublicFile.decryptAndVerify(ciphertext, plaintext, task.pageUrl, info.size, control);
 
-        control.checkpoint();
-        task.state = State.SAVING;
-        update(task);
-        task.outputUri = publish(plaintext, task.title + "." + task.extension,
-                task.mimeType, control).toString();
+        preparePublication(task, PublicationSource.MERGED);
     }
 
     /** A public X HLS playlist is cached segment-by-segment and remuxed entirely offline. */
@@ -1447,14 +1505,10 @@ public class DownloadService extends Service {
         control.checkpoint();
         task.state = State.MERGING;
         update(task);
-        final File result = TwitterHls.remux(this, task.id, manifest, control);
-        control.checkpoint();
-        task.state = State.SAVING;
+        TwitterHls.remux(this, task.id, manifest, control);
         task.mimeType = "video/mp4";
         task.extension = "mp4";
-        update(task);
-        task.outputUri = publish(result, task.title + ".mp4", "video/mp4",
-                control).toString();
+        preparePublication(task, PublicationSource.MERGED);
     }
 
     private void stage(final Task task, final State state) {
@@ -1493,6 +1547,7 @@ public class DownloadService extends Service {
     }
 
     private static void deleteTemps(final Context c, final Task t) {
+        t.completedOutput = null;
         Net.ResumeIdentity.delete(videoTemp(c, t));
         Net.ResumeIdentity.delete(audioTemp(c, t));
         videoTemp(c, t).delete();
@@ -1523,15 +1578,11 @@ public class DownloadService extends Service {
             throw new IOException("subtitle conversion to SRT failed");
         }
 
-        control.checkpoint();
-        task.state = State.SAVING;
-        update(task);
         final String language = task.spec.subtitleTag == null || task.spec.subtitleTag.isEmpty()
                 ? "subtitles" : task.spec.subtitleTag;
         task.extension = language + ".srt";
         task.mimeType = "application/x-subrip";
-        task.outputUri = publish(output, task.title + "." + task.extension,
-                task.mimeType, control).toString();
+        preparePublication(task, PublicationSource.SUBTITLE);
     }
 
     private void encodeMp3(final Task task, final File source, final Net.Control control)
@@ -1572,10 +1623,7 @@ public class DownloadService extends Service {
             throw new IOException("MP3 conversion failed");
         }
 
-        control.checkpoint();
-        task.state = State.SAVING;
-        update(task);
-        task.outputUri = new MediaPublication(this).audio(output, task.title + ".mp3", control).toString();
+        preparePublication(task, PublicationSource.MP3);
     }
 
     private static String q(final String value) {
@@ -1849,8 +1897,13 @@ public class DownloadService extends Service {
 
     // ---------------------------------------------------------------- saving
 
-    private Uri publish(final File source, final String displayName, final String mimeType,
-                        final Net.Control control) throws IOException {
-        return new MediaPublication(this).download(source, displayName, mimeType, control);
+    /** Record completion only after the source-specific transfer or conversion succeeds. */
+    void preparePublication(Task task, PublicationSource source) throws IOException {
+        final File file = source.file(this, task);
+        final long bytes = file.length();
+        if (bytes <= 0 || !file.isFile() || !file.canRead()) {
+            throw new IOException("Completed cache file is missing, empty or unreadable");
+        }
+        task.completedOutput = new CompletedOutput(source, bytes, file.lastModified());
     }
 }

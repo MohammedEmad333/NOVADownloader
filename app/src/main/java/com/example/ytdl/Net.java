@@ -456,6 +456,10 @@ public final class Net {
         StorageShortage(String message) {
             super(message);
         }
+
+        StorageShortage(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     /** Bounded-retry exhaustion that should be user-recoverable, not destructive. */
