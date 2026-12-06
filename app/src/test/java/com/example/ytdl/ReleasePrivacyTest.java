@@ -99,29 +99,28 @@ public final class ReleasePrivacyTest {
                 source("../.github/workflows/signed-release.yml").toPath()),
                 StandardCharsets.UTF_8);
         assertTrue(signed.contains("workflow_dispatch:"));
-        assertTrue(signed.contains("workflow_run:"));
-        assertTrue(signed.contains("branches: [main]"));
+        assertFalse(signed.contains("workflow_run:"));
+        assertFalse(signed.contains("pull_request:"));
         assertTrue(signed.contains("github.event_name == 'workflow_dispatch'"));
         assertTrue(signed.contains("github.ref == 'refs/heads/main'"));
-        assertTrue(signed.contains("github.event.workflow_run.conclusion == 'success'"));
-        assertTrue(signed.contains("github.event.workflow_run.head_branch == 'main'"));
-        assertTrue(signed.contains("github.event.workflow_run.head_sha || github.sha"));
-        assertTrue(signed.contains("permissions:\n  contents: write"));
+        assertTrue(signed.contains("github.repository_id == '1304466747'"));
+        assertTrue(signed.contains("actions/workflows/315470918/runs?event=push"));
+        assertTrue(signed.contains("ref: ${{ github.sha }}"));
+        assertTrue(signed.contains("release_gate.py"));
+        assertFalse(signed.contains("permissions:\n  contents: write"));
+        assertTrue(signed.contains("environment: apk-signing"));
+        assertTrue(signed.contains("needs: [build, sign]"));
         assertTrue(signed.contains("zipalign"));
         assertTrue(signed.contains("apksigner"));
-        assertTrue(signed.contains("sha256sum nova-release-signed.apk"));
+        assertTrue(signed.contains("sha256sum --check SHA256SUMS.txt"));
         assertTrue(signed.contains("NOVA_VERSION_CODE"));
         assertTrue(signed.contains("NOVA_VERSION_NAME"));
-        assertTrue(signed.contains("version_code=\"$(awk "));
-        assertTrue(signed.contains("cut -d "));
         assertTrue(signed.contains("Signed APK identity mismatch:"));
-        assertTrue(signed.contains("already_published=true"));
-        assertTrue(signed.contains("--draft=false --prerelease=false"));
-        assertTrue(signed.contains("draft: true"));
-        assertTrue(signed.contains("tag_name: v${{ steps.identity.outputs.version_name }}"));
+        assertFalse(signed.contains("--draft=false"));
+        assertTrue(signed.contains("--draft --prerelease"));
         assertTrue(signed.contains("nova-release-signed.apk"));
         assertTrue(signed.contains("SIGNING_CERT_SHA256.txt"));
-        assertTrue(signed.contains("Signer #1 certificate SHA-256 digest:"));
+        assertTrue(signed.contains("NOVA_SIGNING_CERT_SHA256"));
         for (String key : new String[]{"NOVA_KEYSTORE_BASE64",
                 "NOVA_KEYSTORE_PASSWORD", "NOVA_KEY_ALIAS", "NOVA_KEY_PASSWORD"}) {
             assertTrue("Signing secret is not referenced: " + key, signed.contains(key));

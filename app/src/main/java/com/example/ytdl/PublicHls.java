@@ -125,8 +125,8 @@ final class PublicHls {
     }
 
     static List<PublicVideoLinks.Video> variants(String url) throws IOException {
-        final String safe = safeUrl(url);
-        return variants(safe, fetchManifest(safe));
+        final Manifest manifest = fetchManifest(url);
+        return variants(manifest.url, manifest.text);
     }
 
     static Playlist parseMedia(String url, String raw) throws IOException {
@@ -210,16 +210,14 @@ final class PublicHls {
     static File download(Context context, long id, String manifestUrl,
                          Net.Progress progress, Net.Control control) throws IOException {
         control.checkpoint();
-        String selectedUrl = safeUrl(manifestUrl);
-        String raw = fetchManifest(selectedUrl);
-        final List<PublicVideoLinks.Video> master = variantsOnly(selectedUrl, raw);
+        Manifest remote = fetchManifest(manifestUrl);
+        final List<PublicVideoLinks.Video> master = variantsOnly(remote.url, remote.text);
         if (!master.isEmpty()) {
             // If an extractor supplied a master manifest directly, choose its highest
             // non-external-audio rendition. Page previews expose individual variants.
-            selectedUrl = master.get(0).url;
-            raw = fetchManifest(selectedUrl);
+            remote = fetchManifest(master.get(0).url);
         }
-        final Playlist playlist = parseMedia(selectedUrl, raw);
+        final Playlist playlist = parseMedia(remote.url, remote.text);
         final File dir = directory(context, id);
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("Cannot create public HLS cache");
@@ -345,7 +343,17 @@ final class PublicHls {
         return out;
     }
 
-    private static String fetchManifest(String url) throws IOException {
+    private static final class Manifest {
+        final String url;
+        final String text;
+
+        Manifest(String url, String text) {
+            this.url = url;
+            this.text = text;
+        }
+    }
+
+    private static Manifest fetchManifest(String url) throws IOException {
         final Response response = execute(url);
         try (Response close = response) {
             if (!close.isSuccessful() || close.body() == null) {
@@ -355,7 +363,8 @@ final class PublicHls {
                 throw new IOException("HLS manifest is too large");
             }
             final byte[] bytes = Net.readLimited(close.body().byteStream(), MAX_MANIFEST_BYTES, "HLS manifest");
-            return new String(bytes, StandardCharsets.UTF_8);
+            return new Manifest(close.request().url().toString(),
+                    new String(bytes, StandardCharsets.UTF_8));
         }
     }
 

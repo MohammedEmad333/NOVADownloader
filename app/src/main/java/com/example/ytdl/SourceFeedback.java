@@ -60,6 +60,20 @@ final class SourceFeedback {
                     "Connection unavailable. Check your internet and retry.",
                     "الاتصال غير متاح. تحقق من الإنترنت وأعد المحاولة.");
         }
+        if (Spotify.isSpotifyUrl(input)) {
+            if (raw.contains("redirect")) return NovaPreferences.text(context,
+                    "Spotify redirected outside the supported metadata service.",
+                    "أعاد Spotify توجيه الرابط خارج خدمة البيانات المدعومة.");
+            if (raw.contains("too large")) return NovaPreferences.text(context,
+                    "Spotify metadata exceeded the size limit.",
+                    "تجاوزت بيانات Spotify الحد المسموح به.");
+            if (raw.contains("matching youtube")) return NovaPreferences.text(context,
+                    "No matching YouTube source was found for the available Spotify metadata.",
+                    "لم يُعثر على مصدر مطابق في YouTube لبيانات Spotify المتاحة.");
+            return NovaPreferences.text(context,
+                    "Spotify's public track details could not be read.",
+                    "تعذّرت قراءة بيانات الأغاني العامة من Spotify.");
+        }
         if (isX && (raw.contains("no public") || raw.contains("unavailable")
                 || raw.contains("no accessible media"))) {
             return NovaPreferences.text(context,

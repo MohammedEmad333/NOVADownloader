@@ -1548,26 +1548,25 @@ public class DownloadService extends Service {
 
         final boolean hasCover = CoverDownload.fetch(task.coverUrl, cover, control);
         control.checkpoint();
-        final StringBuilder command = new StringBuilder("-y -protocol_whitelist file -i ")
-                .append(q(source.getAbsolutePath())).append(' ');
+        final String audioInput = "-y -protocol_whitelist file -i " + q(source.getAbsolutePath()) + " ";
+        final StringBuilder command = new StringBuilder(audioInput);
         if (hasCover) {
             command.append("-protocol_whitelist file -i ").append(q(cover.getAbsolutePath())).append(' ')
                     .append("-map 0:a:0 -map 1:v:0 -c:v mjpeg -disposition:v attached_pic ");
         } else {
             command.append("-map 0:a:0 -vn ");
         }
-        command.append("-c:a libmp3lame -b:a ").append(task.spec.bitrateKbps)
+        final StringBuilder outputOptions = new StringBuilder("-c:a libmp3lame -b:a ")
+                .append(task.spec.bitrateKbps)
                 .append("k -id3v2_version 3 ")
                 .append("-metadata title=").append(q(meta(task.title))).append(' ')
                 .append("-metadata artist=").append(q(meta(task.artist))).append(' ')
                 .append(q(output.getAbsolutePath()));
 
-        FFmpegSession session = FFmpegKit.execute(command.toString());
+        FFmpegSession session = FFmpegKit.execute(command.append(outputOptions).toString());
         if (hasCover && (!ReturnCode.isSuccess(session.getReturnCode()) || output.length() == 0)) {
             control.checkpoint();
-            final String audioInput = "-y -protocol_whitelist file -i " + q(source.getAbsolutePath())
-                    + " -map 0:a:0 -vn ";
-            session = FFmpegKit.execute(audioInput + command.substring(command.indexOf("-c:a")));
+            session = FFmpegKit.execute(audioInput + "-map 0:a:0 -vn " + outputOptions);
         }
         if (!ReturnCode.isSuccess(session.getReturnCode()) || output.length() == 0) {
             throw new IOException("MP3 conversion failed");
