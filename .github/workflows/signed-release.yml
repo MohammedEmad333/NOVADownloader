@@ -267,10 +267,20 @@ jobs:
                    and (.assets | type == "array" and length == 0)) | .id | numbers
           ' <<< "$release")"
           [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
-          echo "Created draft $release_id for $tag at $SOURCE_SHA; validating before upload."
+          echo "Created draft $release_id for $tag at $SOURCE_SHA."
+          # Draft releases do not create Git refs. Create the previously vacant ref
+          # using POST so a concurrent tag creator causes failure before any upload.
+          tag_ref="refs/tags/$tag"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="$tag_ref" -f sha="$SOURCE_SHA" |
+            jq -e --arg ref "$tag_ref" --arg sha "$SOURCE_SHA" \
+              '.ref == $ref and .object.type == "commit" and .object.sha == $sha' > /dev/null
           bash .github/scripts/check_release_slot.sh post-creation "$tag" "$release_id"
           for asset in nova-release-signed.apk SHA256SUMS.txt SIGNING_CERT_SHA256.txt RELEASE_PROVENANCE.txt; do
+            checksum="$(sha256sum "signed/$asset")"
             gh api --method POST \
               "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=$asset" \
-              --header 'Content-Type: application/octet-stream' --input "signed/$asset" --silent
+              --header 'Content-Type: application/octet-stream' --input "signed/$asset" |
+              jq -e --arg name "$asset" --arg digest "sha256:${checksum%% *}" \
+                '.name == $name and .state == "uploaded" and .digest == $digest' > /dev/null
           done
