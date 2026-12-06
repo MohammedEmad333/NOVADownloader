@@ -150,6 +150,14 @@ download on a real Android 10+ device, including quota failures, multi-chunk
 data, pause/resume, large files, network loss, file playback and update from
 the last public release. No credentials or private folders are supported.
 
+### 2.7.3 — Proposed hardening candidate
+
+Version code 40 follows code 39 in the repository history. Leave the existing
+v2.7.2 signed draft attached to its original build. Confirm the complete release
+inventory and APK version history before signing this candidate. The revised
+workflow stops when a tag or release already exists and binds verified assets
+to the exact checked-out commit. See [Signing and CI](SIGNING_AND_CI.md).
+
 ### 2.7.2 — MEGA metadata EOF fix (patch development slice)
 
 **Implemented:**

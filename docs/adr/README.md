@@ -1,5 +1,7 @@
 # Architecture decision records
 
+These five decisions are proposed for PR #99 and await maintainer review.
+
 | Number | Decision |
 | --- | --- |
 | 0001 | [Manually gate APK signing and isolate draft creation](0001-apk-signing.md) |

@@ -2,7 +2,7 @@
 
 Date — 2026-12-06
 
-Status — Accepted in the audit branch
+Status — Proposed
 
 ## Context
 

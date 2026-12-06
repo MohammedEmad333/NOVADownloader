@@ -6,7 +6,7 @@
 - A release is published only after the signed APK passes the physical-device acceptance checklist in [docs/RELEASE_2_3_0.md](docs/RELEASE_2_3_0.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.2 is a development candidate. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.3 (code 40) is the proposed hardening candidate. The earlier signed v2.7.2 draft remains associated with its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
