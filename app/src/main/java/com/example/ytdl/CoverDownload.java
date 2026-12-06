@@ -13,6 +13,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -31,13 +32,18 @@ final class CoverDownload {
     private CoverDownload() {}
 
     static boolean fetch(String url, File output, Net.Control control) throws IOException {
+        return fetch(url, output, control, HTTP);
+    }
+
+    static boolean fetch(String url, File output, Net.Control control, Call.Factory calls)
+            throws IOException {
         control.checkpoint();
         if (url == null || url.isEmpty()) return false;
         final File staging = new File(output.getPath() + ".tmp");
         try {
             final Request request = new Request.Builder().url(PublicUrls.requireHttps(url))
                     .header("User-Agent", Net.USER_AGENT).build();
-            try (Response response = HTTP.newCall(request).execute()) {
+            try (Response response = calls.newCall(request).execute()) {
                 control.checkpoint();
                 if (!response.isSuccessful() || response.body() == null) return false;
                 final MediaType type = response.body().contentType();

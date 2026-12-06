@@ -46,7 +46,21 @@ jobs:
           gradle-version: '8.13'
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          gradle testDebugUnitTest --no-daemon --stacktrace
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+          reports = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          if not reports:
+              raise SystemExit("No JVM test reports were generated")
+          for report in reports:
+              suite = ElementTree.parse(report).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, 0))
+          print("JVM results:", totals)
+          PYTEST
 
       - name: Build debug and unsigned release APKs
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
@@ -72,11 +86,13 @@ jobs:
           (cd app/build/outputs/apk/release && sha256sum app-release-unsigned.apk)
 
       - name: Record release dependency and native inventory
+        shell: bash
         run: |
           mkdir -p build/audit
-          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > build/audit/release-runtime.txt
+          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon |
+            tee build/audit/release-runtime.txt
           unzip -Z1 app/build/outputs/apk/release/app-release-unsigned.apk |
-            awk '/^lib\/.*[.]so$/ { print }' > build/audit/native-apk-entries.txt
+            awk '/^lib\/.*[.]so$/ { print }' | tee build/audit/native-apk-entries.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

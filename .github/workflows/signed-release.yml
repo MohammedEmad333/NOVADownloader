@@ -126,6 +126,7 @@ jobs:
           keystore="$RUNNER_TEMP/nova-release.jks"
           aligned="$RUNNER_TEMP/nova-release-aligned.apk"
           trap 'rm -f "$keystore" "$aligned"' EXIT
+          umask 077
           printf '%s' "$NOVA_KEYSTORE_BASE64" | base64 --decode > "$keystore"
           chmod 600 "$keystore"
           aligner="$ANDROID_HOME/build-tools/36.0.0/zipalign"

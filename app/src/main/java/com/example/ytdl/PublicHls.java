@@ -274,10 +274,7 @@ final class PublicHls {
                 }
             }
         }
-        final long available = dir.getUsableSpace();
-        if (available > 0 && available < cachedBytes + STORAGE_RESERVE_BYTES) {
-            throw new IOException("Not enough free storage to remux the completed HLS video");
-        }
+        ensureSpace(output, cachedBytes);
         if (output.exists() && !output.delete()) {
             throw new IOException("Cannot replace previous HLS output");
         }

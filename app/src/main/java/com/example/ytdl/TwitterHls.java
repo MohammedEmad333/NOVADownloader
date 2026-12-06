@@ -36,7 +36,10 @@ final class TwitterHls {
     private static final long MAX_DURATION_SECONDS = 4L * 60 * 60;
     private static final long MAX_TOTAL_BYTES = 1024L * 1024 * 1024;
     private static final long STORAGE_RESERVE_BYTES = 32L * 1024 * 1024;
-    private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
+    private static final OkHttpClient HTTP =
+            PublicUrls.client(false, "video.twimg.com"::equals)
+                    .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
 
     static final class Segment {
         final String url;

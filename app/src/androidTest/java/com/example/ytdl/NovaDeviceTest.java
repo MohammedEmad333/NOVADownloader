@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.view.View;
@@ -17,10 +18,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.GrantPermissionRule;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -67,6 +70,43 @@ public final class NovaDeviceTest {
             }
         }
         return false;
+    }
+
+    @Test public void verifiesArtworkAndPropagatesPauseDuringTransfer() throws Exception {
+        final ByteArrayOutputStream png = new ByteArrayOutputStream();
+        final Bitmap bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+        try {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png));
+        } finally {
+            bitmap.recycle();
+        }
+        final okhttp3.OkHttpClient fixture = new okhttp3.OkHttpClient.Builder()
+                .addInterceptor(chain -> new okhttp3.Response.Builder()
+                        .request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200).message("fixture").body(okhttp3.ResponseBody.create(
+                                okhttp3.MediaType.parse("image/png"), png.toByteArray())).build())
+                .build();
+        final File output = new File(target().getCacheDir(), "nova-cover-test-" + UUID.randomUUID());
+        final File staging = new File(output.getPath() + ".tmp");
+        final String url = "https://art.example.org/cover.png";
+        try {
+            final AtomicInteger checks = new AtomicInteger();
+            try {
+                CoverDownload.fetch(url, output, () -> {
+                    if (checks.incrementAndGet() == 4) throw new Net.Paused();
+                }, fixture);
+                fail("Pause was not propagated");
+            } catch (Net.Paused expected) {
+                assertFalse(output.exists());
+                assertFalse(staging.exists());
+            }
+            assertTrue(CoverDownload.fetch(url, output, () -> {}, fixture));
+            assertArrayEquals(png.toByteArray(), Files.readAllBytes(output.toPath()));
+            assertFalse(CoverDownload.validImage(output, "image/jpeg"));
+        } finally {
+            Files.deleteIfExists(staging.toPath());
+            Files.deleteIfExists(output.toPath());
+        }
     }
 
     @Test public void publishesOnlyCompleteBytesToMediaStore() throws Exception {
