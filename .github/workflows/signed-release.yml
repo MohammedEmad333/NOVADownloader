@@ -2,29 +2,47 @@ name: Signed release APK (manual)
 
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Build APK"]
-    types: [completed]
-    branches: [main]
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: nova-release-signing
+  cancel-in-progress: false
 
 jobs:
-  signed-release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository_id == '1304466747'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.identity.outputs.version_name }}
+      version_code: ${{ steps.identity.outputs.version_code }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - uses: actions/setup-java@v5
+      - name: Verify successful push build of this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/315470918/runs?event=push&branch=main&status=success&head_sha=$GITHUB_SHA" |
+            jq '[.[].workflow_runs[]]' | python3 -B .github/scripts/release_gate.py
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: ''
 
@@ -33,9 +51,10 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
+          cache-disabled: true
 
       - name: Verify tests and build unsigned release
         run: gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
@@ -53,10 +72,35 @@ jobs:
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nova-unsigned-release
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    environment: apk-signing
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: nova-unsigned-release
+          path: app/build/outputs/apk/release
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: ''
+
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;36.0.0"
+
       - name: Sign and verify APK
         env:
-          NOVA_VERSION_NAME: ${{ steps.identity.outputs.version_name }}
-          NOVA_VERSION_CODE: ${{ steps.identity.outputs.version_code }}
+          NOVA_VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          NOVA_VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          NOVA_SIGNING_CERT_SHA256: ${{ vars.NOVA_SIGNING_CERT_SHA256 }}
           NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
           NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
           NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
@@ -71,6 +115,8 @@ jobs:
             fi
           done
 
+          expected="${NOVA_SIGNING_CERT_SHA256,,}"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "Configure the established certificate fingerprint"; exit 1; }
           unsigned="app/build/outputs/apk/release/app-release-unsigned.apk"
           if [ ! -f "$unsigned" ]; then
             echo "Unsigned APK missing at $unsigned" >&2
@@ -104,16 +150,15 @@ jobs:
             fi
           done
           echo "$package_line"
-          # The public certificate fingerprint lets maintainers detect accidental
-          # signing-key rotation without exposing the keystore or passwords.
-          "$signer" verify --print-certs "$signed" |
-            grep -F "Signer #1 certificate SHA-256 digest:" |
-            tee app/build/outputs/apk/release/SIGNING_CERT_SHA256.txt
-          test -s app/build/outputs/apk/release/SIGNING_CERT_SHA256.txt
-          (cd app/build/outputs/apk/release &&
-            sha256sum nova-release-signed.apk > SHA256SUMS.txt)
+          certs="$("$signer" verify --print-certs "$signed")"
+          mapfile -t fingerprints < <(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' <<< "$certs")
+          [[ "${#fingerprints[@]}" == 1 && "${fingerprints[0],,}" == "$expected" ]]
+          cd app/build/outputs/apk/release
+          printf '%s\n' "$expected" > SIGNING_CERT_SHA256.txt
+          sha256sum nova-release-signed.apk > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nova-release-signed-apk
           path: |
@@ -122,62 +167,33 @@ jobs:
             app/build/outputs/apk/release/SIGNING_CERT_SHA256.txt
           if-no-files-found: error
 
-      # Create a private draft, not a public release. Publish only after the
-      # exact signed APK passes the physical-device acceptance checklist.
-      - name: Check existing release state
-        id: existing_release
+
+  draft:
+    needs: [build, sign]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: nova-release-signed-apk
+          path: signed
+
+      - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version_name }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="v${{ steps.identity.outputs.version_name }}"
-          status="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
-          if [[ "$status" == false ]]; then
-            echo "already_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          cd signed
+          sha256sum --check SHA256SUMS.txt
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists for $tag. Verified files are in the signing artifact."
+            exit 0
           fi
-
-      - name: Create NOVA draft GitHub Release
-        if: steps.existing_release.outputs.already_published != 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.identity.outputs.version_name }}
-          target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
-          name: NOVA Downloader ${{ steps.identity.outputs.version_name }}
-          draft: true
-          prerelease: true
-          generate_release_notes: false
-          fail_on_unmatched_files: true
-          body: |
-            ## NOVA ${{ steps.identity.outputs.version_name }}
-
-            Changes are recorded in the repository README and development roadmap.
-            This workflow does not publish new versions automatically: versions after 2.3.0
-            remain drafts until signed-APK physical-device acceptance.
-
-            ### Verification
-            - Android unit/Robolectric tests and debug/unsigned release builds passed in GitHub Actions.
-            - APK package: com.example.ytdl
-            - Version: ${{ steps.identity.outputs.version_name }} (versionCode ${{ steps.identity.outputs.version_code }})
-            - Minimum Android: 10 (API 29)
-
-            ### Release and verification
-            The APK signature, package and version identity, SHA-256 and signing-certificate
-            fingerprint are checked by CI. Preserve the established NOVA signing key for upgrades.
-            The maintainer must test this signed APK on a supported Android device before
-            publishing a new version. See docs/ROADMAP_2_1_TO_3_0.md.
-          files: |
-            app/build/outputs/apk/release/nova-release-signed.apk
-            app/build/outputs/apk/release/SHA256SUMS.txt
-            app/build/outputs/apk/release/SIGNING_CERT_SHA256.txt
-
-      # Only the initial release is auto-published after successful signing.
-      # Later releases stay drafts for device acceptance.
-      - name: Publish NOVA 2.3.0 first public release
-        if: steps.identity.outputs.version_name == '2.3.0' && steps.existing_release.outputs.already_published != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: gh release edit "v2.3.0" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease --title "NOVA Downloader $VERSION" \
+            --notes "Signature, package, version and certificate fingerprint verified. Physical-device acceptance is required before publication." \
+            nova-release-signed.apk SHA256SUMS.txt SIGNING_CERT_SHA256.txt
