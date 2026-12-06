@@ -117,7 +117,10 @@ public final class ReleasePrivacyTest {
         assertTrue(signed.contains("NOVA_VERSION_NAME"));
         assertTrue(signed.contains("Signed APK identity mismatch:"));
         assertFalse(signed.contains("--draft=false"));
-        assertTrue(signed.contains("--draft --prerelease"));
+        assertTrue(signed.contains("-F draft=true -F prerelease=true"));
+        assertTrue(signed.contains("check_release_slot.sh"));
+        assertTrue(signed.contains("release_assets.py artifacts"));
+        assertTrue(signed.contains("RELEASE_PROVENANCE.txt"));
         assertTrue(signed.contains("nova-release-signed.apk"));
         assertTrue(signed.contains("SIGNING_CERT_SHA256.txt"));
         assertTrue(signed.contains("NOVA_SIGNING_CERT_SHA256"));
