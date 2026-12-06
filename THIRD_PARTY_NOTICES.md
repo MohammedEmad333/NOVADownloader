@@ -10,11 +10,26 @@ The repository's [MIT license](LICENSE) covers NOVA's original code. The APK inc
 | FFmpegKit Maintained Full | 8.1.7 | LGPL v3 in the [exact AAR's published POM](https://central.sonatype.com/artifact/dev.ffmpegkit-maintained/ffmpeg-kit-full/8.1.7). See the maintainer's [corresponding-source records](https://github.com/ffmpegkit-maintained/ffmpeg/blob/main/docs/CORRESPONDING-SOURCE.md). |
 | Desugared JDK NIO libraries | 2.1.5 | [Upstream license](https://github.com/google/desugar_jdk_libs/blob/master/LICENSE) and [OpenJDK notices](https://github.com/google/desugar_jdk_libs/tree/master/third_party/openjdk), including GPL v2 with the Classpath Exception where applicable. Match notices to shipped DEX. |
 
-## Transitive and native inventory
+## Resolved release dependencies
 
-Resolve the actual `releaseRuntimeClasspath` for the candidate and reconcile it with the APK's DEX and native `lib/<abi>/*.so` files. The CI license evidence artifact includes this Gradle graph and a list of native APK entries. The FFmpegKit Full POM and upstream source records are the starting points for auditing its Java dependencies and statically linked native codecs. An AAR's declared license cannot by itself establish the license of each bundled codec. Test-only dependencies are outside the release runtime graph.
+[Build APK run #298](https://github.com/MohammedEmad333/NOVADownloader/actions/runs/47660956933) records the resolved `releaseRuntimeClasspath` and the actual native entries in the unsigned APK. The direct dependencies are listed above. The following are the additional resolved coordinates, including BOMs and platform artifacts. Check component notices against the exact compiled distribution.
 
-The component-by-component transitive and native license reconciliation remains open. Record exact resolved versions, component licenses and copyright notices, native configure flags, source revisions and patches for the shipped ABIs before distributing a candidate.
+| Component | Resolved coordinates | Upstream license or published POM |
+| --- | --- | --- |
+| AndroidX libraries | `androidx.annotation:annotation-experimental:1.4.1`, `androidx.annotation:annotation-jvm:1.6.0`, `androidx.annotation:annotation:1.6.0`, `androidx.arch.core:core-common:2.2.0`, `androidx.arch.core:core-runtime:2.2.0`, `androidx.collection:collection:1.0.0`, `androidx.concurrent:concurrent-futures-ktx:1.1.0`, `androidx.concurrent:concurrent-futures:1.1.0`, `androidx.core:core:1.12.0`, `androidx.interpolator:interpolator:1.0.0`, `androidx.lifecycle:lifecycle-common:2.6.2`, `androidx.lifecycle:lifecycle-livedata-core:2.6.2`, `androidx.lifecycle:lifecycle-livedata:2.6.2`, `androidx.lifecycle:lifecycle-runtime:2.6.2`, `androidx.lifecycle:lifecycle-service:2.6.2`, `androidx.profileinstaller:profileinstaller:1.3.0`, `androidx.room:room-common:2.6.1`, `androidx.room:room-ktx:2.6.1`, `androidx.room:room-runtime:2.6.1`, `androidx.sqlite:sqlite-framework:2.4.0`, `androidx.sqlite:sqlite:2.4.0`, `androidx.startup:startup-runtime:1.1.1`, `androidx.tracing:tracing-ktx:1.2.0`, `androidx.tracing:tracing:1.2.0`, `androidx.versionedparcelable:versionedparcelable:1.1.1` | [Apache-2.0](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt) |
+| FindBugs JSR 305 | `com.google.code.findbugs:jsr305:3.0.2` | [Apache-2.0](https://central.sonatype.com/artifact/com.google.code.findbugs/jsr305/3.0.2) |
+| Guava ListenableFuture | `com.google.guava:listenablefuture:1.0` | [Apache-2.0](https://central.sonatype.com/artifact/com.google.guava/listenablefuture/1.0) |
+| Protocol Buffers Lite | `com.google.protobuf:protobuf-javalite:4.35.1` | [BSD-3-Clause](https://github.com/protocolbuffers/protobuf/blob/main/LICENSE) |
+| Okio | `com.squareup.okio:okio-jvm:3.6.0`, `com.squareup.okio:okio:3.6.0` | [Apache-2.0](https://github.com/square/okio/blob/parent-3.6.0/LICENSE.txt) |
+| Kotlin standard libraries | `org.jetbrains.kotlin:kotlin-stdlib-common:1.9.10`, `org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10`, `org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10`, `org.jetbrains.kotlin:kotlin-stdlib:1.9.10` | [Apache-2.0](https://github.com/JetBrains/kotlin/blob/v1.9.10/license/LICENSE.txt) |
+| Kotlin coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3`, `org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.7.3`, `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3`, `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3` | [Apache-2.0](https://github.com/Kotlin/kotlinx.coroutines/blob/1.7.3/LICENSE.txt) |
+| JetBrains Annotations | `org.jetbrains:annotations:23.0.0` | [Apache-2.0](https://central.sonatype.com/artifact/org.jetbrains/annotations/23.0.0) |
+| jsoup | `org.jsoup:jsoup:1.22.2` | [MIT](https://jsoup.org/license) |
+| Rhino and Rhino ScriptEngine | `org.mozilla:rhino-engine:1.8.1`, `org.mozilla:rhino:1.8.1` | [MPL-2.0 with component-specific notices](https://rhino.github.io/license.html) |
+
+The APK contains `libavcodec.so`, `libavdevice.so`, `libavfilter.so`, `libavformat.so`, `libavutil.so`, `libffmpegkit.so`, `libffmpegkit_abidetect.so`, `libswresample.so`, `libswscale.so` for both `arm64-v8a` and `x86_64`. They come from the LGPLv3 FFmpegKit Full AAR, whose source record pins wrapper revision `f81a7d4` and FFmpeg `n8.1.2`. It also contains Android NDK `libc++_shared.so` for both ABIs, associated with [LLVM's Apache-2.0 license with exceptions](https://llvm.org/LICENSE.txt). [FFmpegKit corresponding source](https://github.com/ffmpegkit-maintained/ffmpeg/blob/main/docs/CORRESPONDING-SOURCE.md)
+
+Shared object filenames do not identify every statically linked native codec. Verify the exact build configuration, native dependency revisions and patches, and assemble the required component notices and corresponding source before distributing the candidate. Test-only dependencies are outside the release runtime graph.
 
 ## Distribution gates
 
