@@ -39,7 +39,7 @@ dependencies {
 
     // Maintained FFmpegKit fork. Used only for real MP3 encoding + ID3 metadata/cover art.
     // Same com.arthenica.ffmpegkit API as the retired upstream package.
-    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7'
+    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
 
