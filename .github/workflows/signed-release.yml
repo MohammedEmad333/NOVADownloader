@@ -67,7 +67,7 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           gradle-version: '8.13'
           cache-disabled: true
@@ -256,6 +256,16 @@ jobs:
           tag="v$VERSION"
           bash .github/scripts/check_release_slot.sh pre-creation "$tag"
 
+          # Reserve the previously vacant tag before requesting the draft.
+          # A create-only ref request rejects a competing tag, even at the same SHA.
+          # This does not depend on whether GitHub materializes tags for drafts.
+          tag_ref="refs/tags/$tag"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="$tag_ref" -f sha="$SOURCE_SHA" |
+            jq -e --arg ref "$tag_ref" --arg sha "$SOURCE_SHA" \
+              '.ref == $ref and .object.type == "commit" and .object.sha == $sha' > /dev/null
+          bash .github/scripts/check_release_slot.sh tag-reserved "$tag"
+
           # Create via POST and upload only to the numeric ID returned by that POST.
           # A tag-based upload could resolve a different draft if another writer races.
           release="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
@@ -268,11 +278,7 @@ jobs:
           ' <<< "$release")"
           [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
           echo "Created draft $release_id for $tag at $SOURCE_SHA."
-          # GitHub's Create a release endpoint creates the Git tag from
-          # target_commitish when tag_name does not already exist. Do not POST
-          # /git/refs separately: that would try to create the same ref twice.
-          # The inventory check verifies the unique tag resolves to SOURCE_SHA
-          # before any asset upload.
+          # Recheck the reserved tag and the exact newly created draft before uploads.
           bash .github/scripts/check_release_slot.sh post-creation "$tag" "$release_id"
           for asset in nova-release-signed.apk SHA256SUMS.txt SIGNING_CERT_SHA256.txt RELEASE_PROVENANCE.txt; do
             checksum="$(sha256sum "signed/$asset")"

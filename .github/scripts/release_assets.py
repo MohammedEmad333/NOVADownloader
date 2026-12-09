@@ -67,16 +67,28 @@ def check_release_slot_available(tag, tag_pages, release_pages):
         raise ValueError(f"{kind} release {tag} already exists")
 
 
-def verify_created_release(tag, expected_sha, created_id, tag_pages, release_pages):
-    if not re.fullmatch(SHA_PATTERN, expected_sha):
+def verify_expected_tag(tag, expected_sha, tags):
+    if not isinstance(expected_sha, str) or not re.fullmatch(SHA_PATTERN, expected_sha):
         raise ValueError("Invalid source SHA")
-    if type(created_id) is not int or created_id <= 0:
-        raise ValueError("Invalid created release ID")
-    tags, releases = matching_inventory(tag, tag_pages, release_pages)
     if len(tags) != 1:
         raise ValueError(f"Expected exactly one Git tag {tag}; found {len(tags)}")
     if tags[0]["commit"]["sha"] != expected_sha:
         raise ValueError(f"Git tag {tag} points to a different source commit")
+
+
+def verify_reserved_slot(tag, expected_sha, tag_pages, release_pages):
+    """The create-only tag must exist at the source SHA; no release may exist yet."""
+    tags, releases = matching_inventory(tag, tag_pages, release_pages)
+    verify_expected_tag(tag, expected_sha, tags)
+    if releases:
+        raise ValueError(f"Release {tag} appeared after tag reservation")
+
+
+def verify_created_release(tag, expected_sha, created_id, tag_pages, release_pages):
+    if type(created_id) is not int or created_id <= 0:
+        raise ValueError("Invalid created release ID")
+    tags, releases = matching_inventory(tag, tag_pages, release_pages)
+    verify_expected_tag(tag, expected_sha, tags)
     if len(releases) != 1:
         raise ValueError(f"Expected exactly one release for {tag}; found {len(releases)}")
     release = releases[0]
@@ -110,13 +122,16 @@ def verify_artifacts(directory, sha, name, code, sign_digest):
 if __name__ == "__main__":
     try:
         command, *args = sys.argv[1:]
-        if command in ("pre-creation", "post-creation"):
+        if command in ("pre-creation", "tag-reserved", "post-creation"):
             tag, tags, releases, *identity = args
             inventories = tuple(json.loads(Path(path).read_text()) for path in (tags, releases))
             if command == "pre-creation":
                 if identity:
                     raise ValueError("Unexpected pre-creation arguments")
                 check_release_slot_available(tag, *inventories)
+            elif command == "tag-reserved":
+                sha, = identity
+                verify_reserved_slot(tag, sha, *inventories)
             else:
                 sha, created_id = identity
                 verify_created_release(tag, sha, int(created_id), *inventories)
