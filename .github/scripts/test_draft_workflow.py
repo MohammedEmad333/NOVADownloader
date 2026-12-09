@@ -36,7 +36,8 @@ if args[0] == "--paginate":
     endpoint = args[-1]
     if "/tags?" in endpoint:
         if tag_created.exists() or mode == "occupied-tag":
-            print(json.dumps([[{"name": tag, "commit": {"sha": sha}}]]))
+            tag_sha = "b" * 40 if tag_created.exists() and mode == "tag-moved" else sha
+            print(json.dumps([[{"name": tag, "commit": {"sha": tag_sha}}]]))
         else:
             print("[[]]")
     else:
@@ -44,22 +45,24 @@ if args[0] == "--paginate":
         releases = [legacy]
         if created.exists() or mode == "occupied-draft":
             releases.append(draft)
+        if tag_created.exists() and not created.exists() and mode == "draft-race":
+            releases.append(dict(draft, id=14))
         if created.exists() and mode == "competing-draft":
             releases.append(dict(draft, id=14))
         print(json.dumps([releases]))
 elif "/git/ref/heads/main" in args[0]:
-    print(sha)
+    print("b" * 40 if tag_created.exists() and mode == "main-advanced" else sha)
 else:
     assert args[:2] == ["--method", "POST"], args
     target = args[2]
     if target.endswith("/releases"):
-        assert not created.exists()
+        assert tag_created.exists() and not created.exists()
         assert f"tag_name={tag}" in args and f"target_commitish={sha}" in args
         assert "draft=true" in args and "prerelease=true" in args
         created.touch()
         print(json.dumps(draft))
     elif target.endswith("/git/refs"):
-        assert created.exists() and not tag_created.exists()
+        assert not created.exists() and not tag_created.exists()
         if mode == "tag-race":
             sys.exit("Reference already exists")
         assert f"ref=refs/tags/{tag}" in args and f"sha={sha}" in args
@@ -94,6 +97,9 @@ class DraftWorkflowTest(unittest.TestCase):
             ("occupied-tag", []),
             ("occupied-draft", []),
             ("tag-race", []),
+            ("tag-moved", []),
+            ("draft-race", []),
+            ("main-advanced", []),
             ("competing-draft", []),
             ("bad-asset-digest", [APK]),
         ):
@@ -120,8 +126,20 @@ class DraftWorkflowTest(unittest.TestCase):
                 recorded = root / "uploads"
                 self.assertEqual(recorded.read_text().splitlines() if recorded.exists() else [],
                                  attempts, result.stderr)
-                if mode in {"occupied-tag", "occupied-draft"}:
-                    self.assertFalse((root / "draft-created").exists())
+                tag_expected = mode not in {"occupied-tag", "occupied-draft", "tag-race"}
+                draft_expected = mode in {"ok", "competing-draft", "bad-asset-digest"}
+                self.assertEqual((root / "tag-created").exists(), tag_expected, result.stderr)
+                self.assertEqual((root / "draft-created").exists(), draft_expected, result.stderr)
+                if mode == "tag-race":
+                    self.assertIn("Reference already exists", result.stderr)
+                if mode == "tag-moved":
+                    self.assertIn("different source commit", result.stderr)
+                if mode == "draft-race":
+                    self.assertIn("appeared after tag reservation", result.stderr)
+                if mode == "main-advanced":
+                    self.assertIn("no longer the current main commit", result.stderr)
+                if mode == "competing-draft":
+                    self.assertIn("exactly one release", result.stderr)
 
     @staticmethod
     def write_executable(path, source):
