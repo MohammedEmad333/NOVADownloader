@@ -268,13 +268,11 @@ jobs:
           ' <<< "$release")"
           [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
           echo "Created draft $release_id for $tag at $SOURCE_SHA."
-          # Draft releases do not create Git refs. Create the previously vacant ref
-          # using POST so a concurrent tag creator causes failure before any upload.
-          tag_ref="refs/tags/$tag"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f ref="$tag_ref" -f sha="$SOURCE_SHA" |
-            jq -e --arg ref "$tag_ref" --arg sha "$SOURCE_SHA" \
-              '.ref == $ref and .object.type == "commit" and .object.sha == $sha' > /dev/null
+          # GitHub's Create a release endpoint creates the Git tag from
+          # target_commitish when tag_name does not already exist. Do not POST
+          # /git/refs separately: that would try to create the same ref twice.
+          # The inventory check verifies the unique tag resolves to SOURCE_SHA
+          # before any asset upload.
           bash .github/scripts/check_release_slot.sh post-creation "$tag" "$release_id"
           for asset in nova-release-signed.apk SHA256SUMS.txt SIGNING_CERT_SHA256.txt RELEASE_PROVENANCE.txt; do
             checksum="$(sha256sum "signed/$asset")"
