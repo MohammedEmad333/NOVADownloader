@@ -22,6 +22,7 @@
 | Resume identity | The evidence that saved bytes and newly requested bytes belong to the same representation, such as a strong ETag or a validated source identifier. |
 | Robolectric | A JVM test framework that simulates Android APIs for host-side tests. |
 | Segment | An HLS media unit referenced by a playlist. A complete segment can be kept in private cache on resume. |
+| Release tag reservation | A create-only Git tag at the verified main SHA, followed by an inventory check requiring no matching release before draft creation. A failed attempt can leave the tag occupied. |
 | Signing certificate | Public certificate identifying the APK signer. NOVA compares its SHA-256 digest against the established identity before creating a draft. |
 | Spotify metadata | Public track names, artists, cover references and collection membership used to propose YouTube matches. |
 | SSRF | Server-side request forgery. The same destination-validation concern applies when this client is induced to request unintended local or private destinations. |

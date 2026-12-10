@@ -10,7 +10,7 @@ NOVA packages a GPL Java dependency and an LGPL native distribution with transit
 
 ## Decision
 
-Track exact direct versions and collect the resolved release graph and packaged native entries as CI evidence. Require component-level review for distribution.
+Track exact direct versions and collect the resolved release graph and packaged native entries as CI evidence. Select the FFmpegKit Full AAR/POM audit version from the actual release runtime report; fail closed if the selected coordinate is absent, ambiguous or unresolved. Require component-level review for distribution.
 
 ## Rationale
 

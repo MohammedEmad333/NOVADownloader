@@ -3,7 +3,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from release_assets import APK, check_release_slot_available, verify_artifacts, verify_created_release
+from release_assets import (
+    APK, check_release_slot_available, verify_artifacts, verify_created_release,
+    verify_reserved_slot,
+)
 
 LEGACY = {"id": 12, "tag_name": "v2.7.2", "draft": True}
 TAG = "v2.7.3"
@@ -50,6 +53,45 @@ class PreCreationTest(unittest.TestCase):
                                ([[]], [[dict(LEGACY, id=True)]]), ([[]], [[LEGACY, LEGACY]])):
             with self.subTest(tags=tags, releases=releases), self.assertRaisesRegex(ValueError, "Malformed"):
                 check_release_slot_available(TAG, tags, releases)
+
+
+class ReservedSlotTest(unittest.TestCase):
+    def test_accepts_only_the_reserved_tag_without_a_release(self):
+        check_release_slot_available(TAG, [[]], [[LEGACY]])
+        verify_reserved_slot(TAG, SHA, [[TAG_RECORD]], [[LEGACY]])
+
+    def test_rejects_missing_duplicate_or_moved_tag(self):
+        for tags in ([], [TAG_RECORD, TAG_RECORD],
+                     [dict(TAG_RECORD, commit={"sha": OTHER_SHA})]):
+            with self.subTest(tags=tags), self.assertRaises(ValueError):
+                verify_reserved_slot(TAG, SHA, [tags], [[LEGACY]])
+
+    def test_rejects_competing_draft_or_published_release(self):
+        for release in (CREATED, dict(CREATED, draft=False)):
+            with self.subTest(release=release), self.assertRaisesRegex(ValueError, "appeared"):
+                verify_reserved_slot(TAG, SHA, [[TAG_RECORD]], [[LEGACY, release]])
+
+    def test_rejects_unverified_visibility_and_invalid_sha(self):
+        with self.assertRaisesRegex(ValueError, "draft visibility"):
+            verify_reserved_slot(TAG, SHA, [[TAG_RECORD]], [[]])
+        with self.assertRaisesRegex(ValueError, "Invalid source SHA"):
+            verify_reserved_slot(TAG, "main", [[TAG_RECORD]], [[LEGACY]])
+
+    def test_draft_writer_reserves_tag_before_creating_release(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows" /
+                    "signed-release.yml").read_text()
+        draft = workflow.split("\n  draft:\n", 1)[1]
+        markers = (
+            'check_release_slot.sh pre-creation "$tag"',
+            'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"',
+            'check_release_slot.sh tag-reserved "$tag"',
+            'gh api --method POST "repos/$GITHUB_REPOSITORY/releases"',
+            'check_release_slot.sh post-creation "$tag" "$release_id"',
+            'https://uploads.github.com/repos/',
+        )
+        offsets = [draft.index(marker) for marker in markers]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertEqual(draft.count(markers[1]), 1)
 
 
 class PostCreationTest(unittest.TestCase):

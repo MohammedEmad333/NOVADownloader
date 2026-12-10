@@ -22,11 +22,11 @@ Automatic signing can be reconsidered after environment protections are verified
 
 ## Consequences
 
-Maintainers must configure the signing environment and established certificate fingerprint. All new releases remain drafts until manual acceptance.
+Maintainers must configure the signing environment and established certificate fingerprint. The draft writer reserves the vacant tag with a create-only request before creating the draft; it verifies the inventory after reservation and again after draft creation. All new releases remain drafts until manual acceptance.
 
 ## Risks
 
-Repository-level signing secrets remain outside this boundary until administrators migrate them. The current main workflow remains active until the change is merged.
+Any remaining repository-level signing secrets are outside the environment boundary and must be removed after their migration is verified. The old trigger was replaced on main by PR #99 and the workflow remains manually disabled pending owner authorization. Reserving a tag is externally visible and is not atomic with draft creation; a partial attempt may leave an occupied tag or draft. Stop retries and preserve evidence. Without a second reviewer, there is no independent signing approval.
 
 ## References
 

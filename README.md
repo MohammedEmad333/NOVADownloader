@@ -3,7 +3,7 @@
 - [GitHub Releases](https://github.com/MohammedEmad333/NOVADownloader/releases) is the official download page.
 - Public releases contain a production-signed APK, SHA-256 checksum, signing-certificate fingerprint, version details and release notes.
 - Debug APKs and unsigned APKs are for testing only. They are not official releases.
-- A release is published only after the signed APK passes the physical-device acceptance checklist in [docs/RELEASE_2_3_0.md](docs/RELEASE_2_3_0.md).
+- A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
 Version 2.7.3 (code 40) is the proposed hardening candidate. The earlier signed v2.7.2 draft remains associated with its original build. See [signing and CI](docs/SIGNING_AND_CI.md),

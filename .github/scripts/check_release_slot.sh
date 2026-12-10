@@ -3,16 +3,18 @@
 set -euo pipefail
 mode="${1:-}"
 case "$mode:$#" in
-  pre-creation:2|post-creation:3) ;;
+  pre-creation:2|tag-reserved:2|post-creation:3) ;;
   *)
-    echo "Usage: $0 pre-creation TAG | post-creation TAG RELEASE_ID" >&2
+    echo "Usage: $0 pre-creation TAG | tag-reserved TAG | post-creation TAG RELEASE_ID" >&2
     exit 1
     ;;
 esac
 tag="$2"
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
 identity=()
-if [[ "$mode" == post-creation ]]; then
+if [[ "$mode" == tag-reserved ]]; then
+  identity=("$GITHUB_SHA")
+elif [[ "$mode" == post-creation ]]; then
   identity=("$GITHUB_SHA" "$3")
 fi
 scratch="$(mktemp -d)"

@@ -1,6 +1,6 @@
 # Architecture decision records
 
-These five decisions are proposed for PR #99 and await maintainer review.
+These five decisions were introduced in PR #99 and remain Proposed pending maintainer acceptance. The implemented safeguards and subsequent maintenance are documented in the linked records.
 
 | Number | Decision |
 | --- | --- |
