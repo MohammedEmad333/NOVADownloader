@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -234,5 +236,75 @@ public final class LibraryPlaybackTest {
                 task -> task == favorite).get(0));
         assertTrue(LibraryFilter.select(all, "other", LibraryFilter.FAVORITES,
                 LibraryFilter.NEWEST, task -> task == favorite).isEmpty());
+    }
+
+    @Test public void pipFitsPortraitLandscapeAndExtremeAspectRatios() {
+        assertEquals(new android.util.Rational(9, 16), LocalMediaPlayerActivity.pipRatio(720, 1280));
+        assertEquals(new android.util.Rational(16, 9), LocalMediaPlayerActivity.pipRatio(1920, 1080));
+        assertEquals(new android.util.Rational(239, 100), LocalMediaPlayerActivity.pipRatio(3000, 100));
+        assertEquals(new android.util.Rational(100, 239), LocalMediaPlayerActivity.pipRatio(100, 3000));
+        assertEquals(new android.util.Rational(1, 1), LocalMediaPlayerActivity.pipRatio(0, 0));
+    }
+
+    @Test public void overlayFitsBothDirectionsWithoutShrinkingVideo() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        String previous = NovaPreferences.languageChoice(context);
+        DownloadService.ensureLoaded(context);
+        java.lang.reflect.Field field = DownloadService.class.getDeclaredField("TASKS");
+        field.setAccessible(true);
+        java.util.List<DownloadService.Task> tasks = (java.util.List<DownloadService.Task>) field.get(null);
+        DownloadService.Task task = saved("content://media/external/video/media/4433", "video/mp4");
+        tasks.add(task);
+        try {
+            for (String language : new String[]{"ar", "en"}) {
+                NovaPreferences.setLanguage(context, language);
+                Intent intent = new Intent(context, LocalMediaPlayerActivity.class)
+                        .putExtra(LocalMediaPlayerActivity.EXTRA_TASK_ID, task.id);
+                var controller = Robolectric.buildActivity(LocalMediaPlayerActivity.class, intent).create();
+                LocalMediaPlayerActivity activity = controller.get();
+                ViewGroup content = activity.findViewById(android.R.id.content);
+                ViewGroup stage = (ViewGroup) content.getChildAt(0);
+                View surface = stage.getChildAt(0);
+                assertTrue(surface instanceof android.widget.VideoView);
+                assertNull(surface.getBackground());
+                for (int[] size : new int[][]{{280, 480}, {480, 280}, {800, 1280}, {1280, 800}}) {
+                    int w = Ui.dp(context, size[0]), h = Ui.dp(context, size[1]);
+                    stage.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                    stage.layout(0, 0, w, h);
+                    // The host test does not load the manifest RTL flag. Verify
+                    // resolved direction separately on the Android emulators.
+                    assertEquals(language.equals("ar") ? "العودة للمكتبة" : "Back to Library",
+                            ((ViewGroup) stage.getChildAt(1)).getChildAt(0).getContentDescription());
+                    assertEquals(w, surface.getWidth());
+                    assertEquals(h, surface.getHeight());
+                    ViewGroup header = (ViewGroup) stage.getChildAt(1);
+                    ViewGroup tools = (ViewGroup) stage.getChildAt(2);
+                    assertTrue(header.getBottom() <= tools.getTop());
+                    checkTargets(header);
+                    checkTargets((ViewGroup) tools.getChildAt(2));
+                    assertNotNull(tools.getChildAt(1).getContentDescription());
+                }
+                controller.destroy();
+            }
+        } finally {
+            tasks.remove(task);
+            NovaPreferences.setLanguage(context, previous);
+        }
+    }
+
+    private static void checkTargets(ViewGroup row) {
+        int minimum = Ui.dp(row.getContext(), 48);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View target = row.getChildAt(i);
+            if (!(target instanceof android.widget.Button)) continue;
+            assertNotNull(target.getContentDescription());
+            assertTrue(target.getWidth() >= minimum && target.getHeight() >= minimum);
+            assertTrue(target.getLeft() >= 0 && target.getRight() <= row.getWidth());
+            for (int j = 0; j < i; j++) {
+                View other = row.getChildAt(j);
+                assertTrue(target.getLeft() >= other.getRight() || target.getRight() <= other.getLeft());
+            }
+        }
     }
 }

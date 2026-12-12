@@ -1760,7 +1760,7 @@ public class DownloadService extends Service {
      * re-encoding — the bytes are lifted straight across, so a 1080p merge takes a second
      * or two and loses nothing. This is why ffmpeg isn't needed.
      */
-    private static void mux(final File videoFile, final File audioFile, final File output,
+    static void mux(final File videoFile, final File audioFile, final File output,
                             final Net.Control control) throws IOException {
         control.checkpoint();
 
@@ -1838,20 +1838,21 @@ public class DownloadService extends Service {
                                         final int audioTrack, final ByteBuffer buffer,
                                         final MediaCodec.BufferInfo info,
                                         final Net.Control control) throws IOException {
+        // An edit list can put the first sample before zero (e.g. AAC
+        // encoder priming). Only the track index reliably identifies EOS.
+        // Shift both tracks together to keep sync and retain the first keyframe.
+        if (video.getSampleTrackIndex() < 0 || audio.getSampleTrackIndex() < 0) {
+            throw new IOException("Missing input samples");
+        }
+        final long origin = Math.min(0L, Math.min(video.getSampleTime(), audio.getSampleTime()));
         while (true) {
             control.checkpoint();
-            // -1 once a track is exhausted.
-            final long videoTime = video.getSampleTime();
-            final long audioTime = audio.getSampleTime();
+            final boolean hasVideo = video.getSampleTrackIndex() >= 0;
+            final boolean hasAudio = audio.getSampleTrackIndex() >= 0;
+            if (!hasVideo && !hasAudio) break;
 
-            if (videoTime < 0 && audioTime < 0) {
-                break;
-            }
-
-            // Whichever track is further behind goes next, so the file lands in roughly
-            // playback order and a player can read it front to back.
-            final boolean takeVideo = audioTime < 0
-                    || (videoTime >= 0 && videoTime <= audioTime);
+            final boolean takeVideo = !hasAudio
+                    || (hasVideo && video.getSampleTime() <= audio.getSampleTime());
             final MediaExtractor source = takeVideo ? video : audio;
             final int track = takeVideo ? videoTrack : audioTrack;
 
@@ -1865,7 +1866,7 @@ public class DownloadService extends Service {
 
             info.offset = 0;
             info.size = size;
-            info.presentationTimeUs = source.getSampleTime();
+            info.presentationTimeUs = Math.subtractExact(source.getSampleTime(), origin);
             // MediaExtractor and MediaCodec use different flag constants for the same idea,
             // so translate rather than passing the raw value through.
             info.flags = (source.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
