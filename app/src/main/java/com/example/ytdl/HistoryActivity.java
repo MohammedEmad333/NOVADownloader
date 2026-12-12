@@ -188,8 +188,7 @@ public final class HistoryActivity extends Activity {
         summary = Ui.mono(this, 13, Ui.TEXT);
         summary.setBackground(Ui.hero(this));
         summary.setGravity(Gravity.CENTER_VERTICAL);
-        summary.setPadding(Ui.dp(this, 17), Ui.dp(this, 15),
-                Ui.dp(this, 17), Ui.dp(this, 15));
+        summary.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         summary.setMinHeight(Ui.dp(this, 48));
         final LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(-1, -2);
         summaryParams.setMargins(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
@@ -262,9 +261,9 @@ public final class HistoryActivity extends Activity {
 
         final LinearLayout viewControls = new LinearLayout(this);
         viewControls.setOrientation(LinearLayout.HORIZONTAL);
-        advancedButton = Ui.button(this, tr("More filters", "فلاتر إضافية"), false);
-        advancedButton.setContentDescription(tr("Show or hide advanced Library filters",
-                "عرض أو إخفاء فلاتر المكتبة الإضافية"));
+        advancedButton = Ui.button(this, tr("Library tools", "أدوات المكتبة"), false);
+        advancedButton.setContentDescription(tr("Filters, collections and file selection",
+                "الفلاتر والمجموعات وتحديد الملفات"));
         viewControls.addView(advancedButton,
                 new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
         viewButton = Ui.button(this, tr("Grid view", "عرض شبكي"), false);
@@ -285,6 +284,9 @@ public final class HistoryActivity extends Activity {
             advancedFilters.setVisibility(advancedFilters.getVisibility() == View.VISIBLE
                     ? View.GONE : View.VISIBLE);
             updateAdvancedButton();
+            if (advancedFilters.getVisibility() == View.VISIBLE) {
+                filters.post(() -> filters.smoothScrollTo(0, viewControls.getTop()));
+            }
         });
         viewButton.setOnClickListener(v -> {
             gridMode = !gridMode;
@@ -306,7 +308,7 @@ public final class HistoryActivity extends Activity {
                 new LinearLayout.LayoutParams(-1, -2);
         collectionParams.topMargin = Ui.dp(this, 10);
         collectionParams.bottomMargin = Ui.dp(this, 10);
-        root.addView(collectionRow, collectionParams);
+        advancedFilters.addView(collectionRow, collectionParams);
         manageCollections.setOnClickListener(v -> showCollectionManager());
         collectionsFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view,
@@ -327,7 +329,7 @@ public final class HistoryActivity extends Activity {
             updateBatchControls();
             renderLibrary();
         });
-        root.addView(selectionToggle, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
+        advancedFilters.addView(selectionToggle, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
         batchControls = new LinearLayout(this);
         batchControls.setOrientation(LinearLayout.VERTICAL);
         batchControls.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 9));
@@ -467,8 +469,8 @@ public final class HistoryActivity extends Activity {
     private void updateAdvancedButton() {
         if (advancedButton == null || advancedFilters == null) return;
         advancedButton.setText(advancedFilters.getVisibility() == View.VISIBLE
-                ? tr("Fewer filters", "إخفاء الفلاتر")
-                : tr("More filters", "فلاتر إضافية"));
+                ? tr("Hide tools", "إخفاء الأدوات")
+                : tr("Library tools", "أدوات المكتبة"));
     }
 
     private void updateLayoutControls() {
@@ -625,12 +627,14 @@ public final class HistoryActivity extends Activity {
             }
             final String alertsEn = missing + " missing · " + denied + " inaccessible";
             final String alertsAr = missing + " مفقودة · " + denied + " غير متاحة";
-            summary.setText(tr("" + catalog.saved + " saved    ·    " + catalog.failed
-                            + " need attention\n" + items.size() + " visible · "
-                            + possibleDuplicates.size() + " possible copies\n" + alertsEn,
-                    "" + catalog.saved + " محفوظ    ·    " + catalog.failed
-                            + " تحتاج متابعة\n" + items.size() + " ظاهرة · "
-                            + possibleDuplicates.size() + " نسخ محتملة\n" + alertsAr));
+            String counts = tr(catalog.saved + " saved · " + items.size() + " visible",
+                    catalog.saved + " محفوظ · " + items.size() + " ظاهر");
+            if (catalog.failed > 0) counts += tr(" · " + catalog.failed + " need attention",
+                    " · " + catalog.failed + " تحتاج متابعة");
+            if (!possibleDuplicates.isEmpty()) counts += tr(" · " + possibleDuplicates.size()
+                    + " possible copies", " · " + possibleDuplicates.size() + " نسخ محتملة");
+            if (missing + denied > 0) counts += "\n" + tr(alertsEn, alertsAr);
+            summary.setText(counts);
         }
         if (adapter != null) adapter.notifyDataSetChanged();
         updateLayoutControls();
@@ -1071,12 +1075,14 @@ public final class HistoryActivity extends Activity {
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 actions.setPadding(0, Ui.dp(HistoryActivity.this, 12), 0, 0);
                 if (LocalMediaPlayerActivity.canPlay(task)) {
-                    actions.addView(action(tr("Play in NOVA", "تشغيل في نوفا"), Ui.OK,
+                    actions.addView(action(tr("Play", "تشغيل"), Ui.OK,
                             v -> playSaved(task)));
                 } else {
                     actions.addView(action(tr("Open file", "فتح"), Ui.OK,
                             v -> openSaved(task)));
                 }
+                actions.addView(action(tr("Share", "مشاركة"), Ui.ACCENT,
+                        v -> shareSaved(task)));
                 if (LocalMediaPlayerActivity.canPlay(task)) {
                     actions.addView(action(tr("Open externally", "فتح خارجي"), Ui.MUTED,
                             v -> openSaved(task)));
@@ -1085,18 +1091,11 @@ public final class HistoryActivity extends Activity {
                     actions.addView(action(tr("Review copies", "مراجعة النسخ"), Ui.SECONDARY,
                             v -> reviewPossibleDuplicates(task)));
                 }
-                actions.addView(action(tr("Share", "مشاركة"), Ui.ACCENT,
-                        v -> shareSaved(task)));
                 final boolean starred = favoriteIds.contains(task.id);
                 actions.addView(action(starred ? tr("★ Saved", "★ مفضلة")
                                 : tr("☆ Favorite", "☆ المفضلة"), Ui.SECONDARY,
                         v -> toggleFavorite(task)));
-                final android.widget.HorizontalScrollView actionScroll =
-                        new android.widget.HorizontalScrollView(HistoryActivity.this);
-                actionScroll.setHorizontalScrollBarEnabled(false);
-                actionScroll.setFillViewport(false);
-                actionScroll.addView(actions);
-                card.addView(actionScroll);
+                card.addView(Ui.fileActions(actions));
             }
             final LinearLayout wrap = new LinearLayout(HistoryActivity.this);
             wrap.setOrientation(LinearLayout.VERTICAL);

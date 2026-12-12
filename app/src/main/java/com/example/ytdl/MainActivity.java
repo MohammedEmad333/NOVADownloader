@@ -104,6 +104,8 @@ public class MainActivity extends Activity {
     private Spinner queueFilterSpinner;
     private Spinner queueSortSpinner;
     private TextView queueSummary;
+    private LinearLayout queueActions, queueUtilities;
+    private Button pauseAll, resumeAll, cancelAll, pauseAfterCurrent, retryFailed;
     private ArrayAdapter<String> audioAdapter;
     private Button fetchButton;
     private String appliedLanguage;
@@ -297,32 +299,11 @@ public class MainActivity extends Activity {
         introParams.bottomMargin = Ui.dp(this, 11);
         root.addView(intro, introParams);
 
-        final LinearLayout sources = new LinearLayout(this);
-        sources.setOrientation(LinearLayout.HORIZONTAL);
-        sources.setGravity(Gravity.CENTER_VERTICAL);
-        final TextView youtube = Ui.chip(this, "▶ YouTube", Ui.ACCENT);
-        final TextView soundcloud = Ui.chip(this, "☁ SoundCloud", Ui.SECONDARY);
-        final TextView spotify = Ui.chip(this, "♫ Spotify links", Ui.OK);
-        final TextView twitter = Ui.chip(this, "𝕏 X / Twitter", Ui.ACCENT);
-        sources.addView(youtube);
-        final LinearLayout.LayoutParams sc = new LinearLayout.LayoutParams(-2, -2);
-        sc.setMarginStart(Ui.dp(this, 7));
-        sources.addView(soundcloud, sc);
-        final LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.setMarginStart(Ui.dp(this, 7));
-        sources.addView(spotify, sp);
-        final LinearLayout.LayoutParams tw = new LinearLayout.LayoutParams(-2, -2);
-        tw.setMarginStart(Ui.dp(this, 7));
-        sources.addView(twitter, tw);
-        // Keep source chips usable even on narrow phones and with large accessibility text.
-        final android.widget.HorizontalScrollView sourceScroll =
-                new android.widget.HorizontalScrollView(this);
-        sourceScroll.setHorizontalScrollBarEnabled(false);
-        sourceScroll.setFillViewport(false);
-        sourceScroll.addView(sources);
-        final LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(-1, -2);
-        sourceParams.bottomMargin = Ui.dp(this, 11);
-        root.addView(sourceScroll, sourceParams);
+        final TextView sources = Ui.mono(this, 12, Ui.SECONDARY);
+        sources.setText("YouTube   ·   SoundCloud   ·   Spotify   ·   X");
+        sources.setTextDirection(View.TEXT_DIRECTION_LTR);
+        sources.setPadding(0, 0, 0, Ui.dp(this, 12));
+        root.addView(sources);
 
         urlInput = new EditText(this);
         urlInput.setHint(tr("Search anything or drop a link…",
@@ -391,14 +372,29 @@ public class MainActivity extends Activity {
         final LinearLayout.LayoutParams toolsParams =
                 new LinearLayout.LayoutParams(-1, -2);
         toolsParams.topMargin = Ui.dp(this, 9);
-        root.addView(localTools, toolsParams);
+        final Button tools = Ui.button(this, tr("More tools  +", "أدوات إضافية  +"), false);
+        tools.setOnClickListener(v -> {
+            boolean expanded = localTools.getVisibility() == View.GONE;
+            localTools.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            tools.setText(expanded ? tr("Hide tools  −", "إخفاء الأدوات  −")
+                    : tr("More tools  +", "أدوات إضافية  +"));
+        });
+        localTools.setVisibility(View.GONE);
 
         final Button toggleFilters = Ui.button(this,
                 tr("Refine search   +", "تصفية البحث   +"), false);
         toggleFilters.setTextColor(Ui.MUTED);
         final LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
         toggleParams.topMargin = Ui.dp(this, 9);
-        root.addView(toggleFilters, toggleParams);
+        LinearLayout options = new LinearLayout(this);
+        options.setBaselineAligned(false);
+        options.addView(tools, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams refine = new LinearLayout.LayoutParams(0, -2, 1);
+        refine.setMarginStart(Ui.dp(this, 8));
+        options.addView(toggleFilters, refine);
+        toggleParams.height = -2;
+        root.addView(options, toggleParams);
+        root.addView(localTools, toolsParams);
         final LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.VERTICAL);
         filters.setPadding(Ui.dp(this, 12), Ui.dp(this, 10),
@@ -687,11 +683,11 @@ public class MainActivity extends Activity {
         final LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setBaselineAligned(false);
-        final Button pauseAll = Ui.button(this, tr("Pause all", "إيقاف الكل"), false);
+        pauseAll = Ui.button(this, tr("Pause all", "إيقاف الكل"), false);
         pauseAll.setOnClickListener(v -> { BatchControls.pauseAll(this); refreshQueue(); });
-        final Button resumeAll = Ui.button(this, tr("Resume all", "استئناف الكل"), true);
+        resumeAll = Ui.button(this, tr("Resume all", "استئناف الكل"), true);
         resumeAll.setOnClickListener(v -> { BatchControls.resumeAll(this); refreshQueue(); });
-        final Button cancelAll = Ui.button(this, tr("Cancel all", "إلغاء الكل"), false);
+        cancelAll = Ui.button(this, tr("Cancel all", "إلغاء الكل"), false);
         cancelAll.setTextColor(Ui.ERR);
         cancelAll.setOnClickListener(v -> {
             new android.app.AlertDialog.Builder(this)
@@ -713,11 +709,12 @@ public class MainActivity extends Activity {
         actions.addView(cancelAll, cancelParams);
         final LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, -2);
         actionsParams.topMargin = Ui.dp(this, 8);
+        queueActions = actions;
         root.addView(actions, actionsParams);
 
         final LinearLayout utilities = new LinearLayout(this);
         utilities.setOrientation(LinearLayout.HORIZONTAL);
-        final Button pauseAfterCurrent = Ui.button(this, tr("Pause next", "إيقاف التالي"), false);
+        pauseAfterCurrent = Ui.button(this, tr("Pause next", "إيقاف التالي"), false);
         pauseAfterCurrent.setOnClickListener(v -> {
             if (DownloadService.isPauseAfterCurrentPending()) {
                 DownloadService.cancelPauseAfterCurrent(this);
@@ -729,7 +726,7 @@ public class MainActivity extends Activity {
             }
             refreshQueue();
         });
-        final Button retryFailed = Ui.button(this, tr("Retry failed", "إعادة الفاشلة"), false);
+        retryFailed = Ui.button(this, tr("Retry failed", "إعادة الفاشلة"), false);
         retryFailed.setOnClickListener(v -> {
             final int count = BatchControls.retryFailed(this);
             Toast.makeText(this, count == 0 ? "No failed downloads"
@@ -742,6 +739,7 @@ public class MainActivity extends Activity {
         utilities.addView(retryFailed, retryParams);
         final LinearLayout.LayoutParams utilityParams = new LinearLayout.LayoutParams(-1, -2);
         utilityParams.topMargin = Ui.dp(this, 8);
+        queueUtilities = utilities;
         root.addView(utilities, utilityParams);
 
         final ListView list = new ListView(this);
@@ -1735,7 +1733,7 @@ public class MainActivity extends Activity {
             metaParams.bottomMargin = Ui.dp(MainActivity.this, 12);
             card.addView(meta, metaParams);
 
-            card.addView(progressRule(task));
+            if (!task.state.finished()) card.addView(progressRule(task));
             if (!task.state.finished()) card.addView(controls(task));
             else if (task.state == DownloadService.State.FAILED) card.addView(retryControls(task));
             else if (task.state == DownloadService.State.DONE && task.outputUri != null) {
@@ -1743,7 +1741,8 @@ public class MainActivity extends Activity {
             }
 
             final LinearLayout wrap = new LinearLayout(MainActivity.this);
-            wrap.setPadding(0, 0, 0, Ui.dp(MainActivity.this, 10));
+            int edge = Ui.dp(MainActivity.this, 18);
+            wrap.setPadding(edge, 0, edge, Ui.dp(MainActivity.this, 10));
             wrap.addView(card, new LinearLayout.LayoutParams(-1, -2));
             return wrap;
         }
@@ -1772,61 +1771,53 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
-    private View horizontalActions(final LinearLayout actions) {
-        final android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setFillViewport(false);
-        scroll.setClipToPadding(false);
-        scroll.addView(actions, new android.widget.HorizontalScrollView.LayoutParams(
-                -2, -2));
-        return scroll;
-    }
-
     private View controls(final DownloadService.Task task) {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, Ui.dp(this, 12), 0, 0);
         final boolean paused = task.state == DownloadService.State.PAUSED;
-        if (task.state == DownloadService.State.QUEUED || paused) {
-            row.addView(smallButton(this, "Top", Ui.MUTED, v -> {
-                DownloadService.moveToTop(this, task); refreshQueue();
-            }));
-            row.addView(smallButton(this, "Up", Ui.MUTED, v -> {
-                DownloadService.moveUp(this, task); refreshQueue();
-            }));
-            row.addView(smallButton(this, "Down", Ui.MUTED, v -> {
-                DownloadService.moveDown(this, task); refreshQueue();
-            }));
-        }
-        row.addView(smallButton(this, paused ? "Resume" : "Pause", Ui.ACCENT, v -> {
+        row.addView(smallButton(this, paused ? tr("Resume", "استئناف") : tr("Pause", "إيقاف"), Ui.ACCENT, v -> {
             if (paused) DownloadService.resume(this, task);
             else DownloadService.pause(this, task);
             refreshQueue();
         }));
-        row.addView(smallButton(this, "Cancel", Ui.ERR, v -> {
+        row.addView(smallButton(this, tr("Cancel", "إلغاء"), Ui.ERR, v -> {
             DownloadService.cancel(this, task); refreshQueue();
         }));
-        return horizontalActions(row);
+        if (task.state == DownloadService.State.QUEUED || paused) {
+            row.addView(smallButton(this, tr("Top", "إلى البداية"), Ui.MUTED, v -> {
+                DownloadService.moveToTop(this, task); refreshQueue();
+            }));
+            row.addView(smallButton(this, tr("Up", "لأعلى"), Ui.MUTED, v -> {
+                DownloadService.moveUp(this, task); refreshQueue();
+            }));
+            row.addView(smallButton(this, tr("Down", "لأسفل"), Ui.MUTED, v -> {
+                DownloadService.moveDown(this, task); refreshQueue();
+            }));
+        }
+        return Ui.fileActions(row);
     }
 
     private View retryControls(final DownloadService.Task task) {
         final LinearLayout row = new LinearLayout(this);
         row.setPadding(0, Ui.dp(this, 12), 0, 0);
-        row.addView(smallButton(this, "Retry download", Ui.ACCENT, v -> {
+        row.addView(smallButton(this, tr("Retry download", "إعادة التنزيل"), Ui.ACCENT, v -> {
             DownloadService.retry(this, task); refreshQueue();
         }));
-        return horizontalActions(row);
+        return Ui.fileActions(row);
     }
 
     private View doneControls(final DownloadService.Task task) {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, Ui.dp(this, 12), 0, 0);
-        row.addView(smallButton(this, "Open", Ui.OK, v -> openSaved(task)));
-        row.addView(smallButton(this, "Share file", Ui.ACCENT, v -> shareSaved(task)));
-        row.addView(smallButton(this, "Copy link", Ui.MUTED, v -> copySourceLink(task)));
-        row.addView(smallButton(this, "Share source", Ui.MUTED, v -> shareSourceLink(task)));
-        return horizontalActions(row);
+        row.addView(smallButton(this, tr("Open", "فتح"), Ui.OK, v -> openSaved(task)));
+        row.addView(smallButton(this, tr("Share file", "مشاركة"), Ui.ACCENT, v -> shareSaved(task)));
+        if (task.pageUrl != null && !task.pageUrl.startsWith("local-import://")) {
+            row.addView(smallButton(this, tr("Copy link", "نسخ الرابط"), Ui.MUTED, v -> copySourceLink(task)));
+            row.addView(smallButton(this, tr("Share source", "مشاركة المصدر"), Ui.MUTED, v -> shareSourceLink(task)));
+        }
+        return Ui.fileActions(row);
     }
 
     private void openSaved(final DownloadService.Task task) {
@@ -1905,12 +1896,14 @@ public class MainActivity extends Activity {
 
     private void refreshQueue() {
         final List<DownloadService.Task> all = DownloadService.snapshot();
+        int pausedCount = 0;
         int remaining = 0;
         int active = 0;
         int waiting = 0;
         int failed = 0;
         int saved = 0;
         for (final DownloadService.Task task : all) {
+            if (task.state == DownloadService.State.PAUSED) pausedCount++;
             if (!task.state.finished()) remaining++;
             if (task.state.active()) {
                 active++;
@@ -1924,6 +1917,18 @@ public class MainActivity extends Activity {
             }
         }
 
+        if (queueActions != null && queueUtilities != null) {
+            boolean armed = DownloadService.isPauseAfterCurrentPending();
+            boolean hasNext = waiting > pausedCount || armed;
+            queueActions.setVisibility(remaining > 0 ? View.VISIBLE : View.GONE);
+            pauseAll.setVisibility(remaining > pausedCount ? View.VISIBLE : View.GONE);
+            resumeAll.setVisibility(pausedCount > 0 ? View.VISIBLE : View.GONE);
+            queueUtilities.setVisibility(hasNext || failed > 0 ? View.VISIBLE : View.GONE);
+            pauseAfterCurrent.setVisibility(hasNext ? View.VISIBLE : View.GONE);
+            pauseAfterCurrent.setText(armed ? tr("Cancel auto-pause", "إلغاء الإيقاف التلقائي")
+                    : tr("Pause next", "إيقاف التالي"));
+            retryFailed.setVisibility(failed > 0 ? View.VISIBLE : View.GONE);
+        }
         if (queueSummary != null) {
             final boolean waitingForInternet = waiting > 0
                     && !DownloadService.isInternetConnectedForUi(this);
@@ -1941,9 +1946,11 @@ public class MainActivity extends Activity {
                     ? NovaPreferences.text(this, "Waiting for Wi-Fi · ",
                             "بانتظار واي فاي · ") : "")
                     + (DownloadService.isPauseAfterCurrentPending()
-                    ? "Pause after current armed · " : "")
-                    + active + " active · " + waiting + " waiting · "
-                    + failed + " failed · " + saved + " saved");
+                    ? tr("Auto-pause on · ", "الإيقاف التلقائي مفعّل · ") : "")
+                    + (remaining == 0 && failed == 0
+                    ? tr(saved + " saved", saved + " محفوظ")
+                    : tr(active + " active · " + waiting + " waiting · " + failed + " failed · " + saved + " saved",
+                            active + " نشط · " + waiting + " بانتظار التنزيل · " + failed + " فشل · " + saved + " محفوظ")));
         }
 
         final int filter = queueFilterSpinner == null ? 0
@@ -1985,8 +1992,7 @@ public class MainActivity extends Activity {
     }
 
     private static String metaLine(final DownloadService.Task task) {
-        final StringBuilder s = new StringBuilder(task.formatLabel()).append("  ")
-                .append(task.state.label.toUpperCase(Locale.US));
+        final StringBuilder s = new StringBuilder(task.formatLabel());
         if (task.state.transferring() && task.total > 0) {
             s.append("  ").append(Ui.bytes(task.done)).append(" / ").append(Ui.bytes(task.total));
             if (task.bytesPerSecond > 0) {

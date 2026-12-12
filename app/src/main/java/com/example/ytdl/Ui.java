@@ -173,6 +173,36 @@ public final class Ui {
         return root;
     }
 
+    /** Keep primary actions visible and make every additional action reachable without swiping. */
+    static LinearLayout fileActions(LinearLayout row) {
+        Context context = row.getContext();
+        int count = row.getChildCount();
+        int visible = Math.min(2, count);
+        for (int i = 0; i < visible; i++) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) params.setMarginStart(dp(context, 6));
+            row.getChildAt(i).setLayoutParams(params);
+        }
+        if (count > visible) {
+            TextView[] extra = new TextView[count - visible];
+            CharSequence[] labels = new CharSequence[extra.length];
+            for (int i = 0; i < extra.length; i++) {
+                extra[i] = (TextView) row.getChildAt(visible);
+                labels[i] = extra[i].getText();
+                row.removeViewAt(visible);
+            }
+            Button more = button(context, "•••", false);
+            more.setPadding(0, 0, 0, 0);
+            more.setContentDescription(NovaPreferences.text(context, "More file actions", "المزيد من إجراءات الملف"));
+            more.setOnClickListener(v -> new android.app.AlertDialog.Builder(context)
+                    .setItems(labels, (dialog, index) -> extra[index].performClick()).show());
+            LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(dp(context, 48), -2);
+            slot.setMarginStart(dp(context, 6));
+            row.addView(more, slot);
+        }
+        return row;
+    }
+
     static LinearLayout panel(LinearLayout parent) {
         Context context = parent.getContext();
         LinearLayout card = new LinearLayout(context);

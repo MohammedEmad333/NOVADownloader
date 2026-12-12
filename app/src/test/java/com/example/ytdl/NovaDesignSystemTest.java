@@ -84,4 +84,31 @@ public final class NovaDesignSystemTest {
             assertTrue((Color.luminance(pair[0]) + .05) / (Color.luminance(pair[1]) + .05) >= 4.5);
         }
     }
+
+    @Test public void fileActionsFitNarrowCardsInBothDirections() {
+        for (int direction : new int[]{0, 1}) {
+            LinearLayout row = new LinearLayout(context);
+            row.setLayoutDirection(direction);
+            for (String label : new String[]{"Play", "Share", "Open externally", "Favorite"}) {
+                TextView button = Ui.chip(context, label, Ui.TEXT);
+                button.setMinHeight(Ui.dp(context, 48));
+                row.addView(button);
+            }
+            Ui.fileActions(row);
+            assertEquals(3, row.getChildCount());
+            assertNotNull(row.getChildAt(2).getContentDescription());
+            for (int width : new int[]{176, 256, 318, 360, 392}) {
+                int w = Ui.dp(context, width);
+                row.measure(android.view.View.MeasureSpec.makeMeasureSpec(w,
+                        android.view.View.MeasureSpec.EXACTLY), 0);
+                row.layout(0, 0, w, row.getMeasuredHeight());
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    android.view.View button = row.getChildAt(i);
+                    assertTrue(button.getLeft() >= 0 && button.getRight() <= w);
+                    assertTrue(button.getWidth() >= Ui.dp(context, 48));
+                    assertTrue(button.getHeight() >= Ui.dp(context, 48));
+                }
+            }
+        }
+    }
 }

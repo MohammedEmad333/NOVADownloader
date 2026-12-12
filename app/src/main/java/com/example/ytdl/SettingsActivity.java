@@ -45,7 +45,7 @@ public final class SettingsActivity extends Activity {
         back.setFocusable(true);
         back.setContentDescription(text("Back to downloader", "العودة إلى التطبيق"));
         back.setOnClickListener(v -> finish());
-        root.addView(back);
+        root.addView(back, new LinearLayout.LayoutParams(-2, -2));
 
         final LinearLayout heading = Ui.section(this,
                 text("SETTINGS / 04", "الإعدادات / ٠٤"),
@@ -287,7 +287,15 @@ public final class SettingsActivity extends Activity {
     private Spinner spinner(String[] labels) {
         final Spinner spinner = new Spinner(this);
         final ArrayAdapter<String> adapter =
-                new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+                new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
+                    @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+                        TextView value = (TextView) super.getView(position, recycled, parent);
+                        value.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                                0, 0, android.R.drawable.arrow_down_float, 0);
+                        value.setCompoundDrawablePadding(Ui.dp(SettingsActivity.this, 6));
+                        return value;
+                    }
+                };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
         spinner.setMinimumHeight(Ui.dp(this, 52));
