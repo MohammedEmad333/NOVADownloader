@@ -372,7 +372,7 @@ public final class HistoryActivity extends Activity {
         tools.addView(sort, sortParams);
         final LinearLayout.LayoutParams toolParams = new LinearLayout.LayoutParams(-1, -2);
         toolParams.bottomMargin = Ui.dp(this, 12);
-        advancedFilters.addView(tools, toolParams);
+        advancedFilters.addView(tools, 0, toolParams);
 
         source = selector(new String[]{
                 tr("Every source", "جميع المصادر"), tr("YouTube", "يوتيوب"),
@@ -383,7 +383,7 @@ public final class HistoryActivity extends Activity {
         final LinearLayout.LayoutParams sourceParams =
                 new LinearLayout.LayoutParams(-1, Ui.dp(this, 49));
         sourceParams.bottomMargin = Ui.dp(this, 12);
-        advancedFilters.addView(source, sourceParams);
+        advancedFilters.addView(source, 1, sourceParams);
 
         category.setSelection(savedView.category);
         sort.setSelection(savedView.sort);
