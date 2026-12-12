@@ -57,16 +57,17 @@ public final class LocalMediaPlayerActivity extends Activity {
     private Button toggle;
     private boolean completed, buffering, hidden;
     private int appliedSpeed = PlaybackSpeed.DEFAULT;
-    private final Runnable hide = () -> {
-        if (prepared && videoView.isPlaying() && !buffering
-                && !getSystemService(android.view.accessibility.AccessibilityManager.class)
-                .isTouchExplorationEnabled()) showControls(false);
-    };
     private DownloadService.Task task;
     private TextView status;
     private Button external;
     private boolean prepared, foreground, audioBound, playWhenReady = true;
     private int position, speedIndex = PlaybackSpeed.DEFAULT;
+
+    private final Runnable hide = () -> {
+        if (prepared && videoView.isPlaying() && !buffering
+                && !getSystemService(android.view.accessibility.AccessibilityManager.class)
+                .isTouchExplorationEnabled()) showControls(false);
+    };
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -85,7 +86,7 @@ public final class LocalMediaPlayerActivity extends Activity {
 
     private final Runnable pollVideo = new Runnable() {
         @Override public void run() {
-            if (videoView == null || !prepared) return;
+            if (videoView == null || !prepared || completed) return;
             try {
                 final int duration = Math.max(0, videoView.getDuration());
                 final int current = Math.max(0, videoView.getCurrentPosition());
@@ -342,7 +343,7 @@ public final class LocalMediaPlayerActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 if (prepared && videoView != null) {
                     final int duration = Math.max(0, videoView.getDuration());
-                    if (duration > 0) videoView.seekTo(seekTarget(bar.getProgress(), duration));
+                    if (duration > 0) seekVideo(seekTarget(bar.getProgress(), duration));
                 }
                 videoSeeking = false;
                 showControls(true);
@@ -381,6 +382,13 @@ public final class LocalMediaPlayerActivity extends Activity {
         });
         setSkipEnabled(false);
         toggle.setEnabled(false);
+        // VideoView owns MediaPlayer's size listener. Observe the resulting layout
+        // without replacing its listener and breaking aspect ratio updates.
+        videoView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (prepared && videoPlayer != null) {
+                trace("layout video=" + videoPlayer.getVideoWidth() + "x" + videoPlayer.getVideoHeight());
+            }
+        });
         videoView.getHolder().addCallback(new SurfaceHolder.Callback() {
             public void surfaceCreated(SurfaceHolder holder) {
                 status.setText(tr("Preparing…", "جارٍ التحضير…"));
@@ -403,6 +411,7 @@ public final class LocalMediaPlayerActivity extends Activity {
         videoView.setOnPreparedListener(player -> {
             videoPlayer = player;
             prepared = true;
+            buffering = false;
             appliedSpeed = PlaybackSpeed.DEFAULT;
             trace("prepared video=" + player.getVideoWidth() + "x" + player.getVideoHeight());
             toggle.setEnabled(true);
@@ -438,6 +447,10 @@ public final class LocalMediaPlayerActivity extends Activity {
         });
         videoView.setOnCompletionListener(player -> {
             if (!prepared) return;
+            ui.removeCallbacks(pollVideo);
+            videoSeek.setProgress(videoSeek.getMax());
+            String end = formatTime(videoView.getDuration());
+            videoTime.setText(end + " / " + end);
             completed = true;
             playWhenReady = false;
             position = 0;
@@ -458,6 +471,8 @@ public final class LocalMediaPlayerActivity extends Activity {
         if (completed) videoView.seekTo(0);
         completed = false;
         videoView.start();
+        ui.removeCallbacks(pollVideo);
+        ui.post(pollVideo);
         applyVideoSpeed();
     }
 
@@ -592,8 +607,17 @@ public final class LocalMediaPlayerActivity extends Activity {
             final int duration = videoView.getDuration();
             if (duration <= 0) return;
             position = skipTarget(videoView.getCurrentPosition(), duration, deltaMs);
-            videoView.seekTo(position);
+            seekVideo(position);
         }
+    }
+
+    private void seekVideo(int target) {
+        completed = false;
+        position = target;
+        videoView.seekTo(target);
+        updateTransport();
+        ui.removeCallbacks(pollVideo);
+        ui.post(pollVideo);
     }
 
     private void changeSpeed() {
@@ -643,7 +667,7 @@ public final class LocalMediaPlayerActivity extends Activity {
         super.onPictureInPictureModeChanged(inPip, configuration);
         if (videoView != null) showControls(!inPip);
         if (!inPip && !foreground && videoView != null && videoView.isPlaying()) {
-            position = videoView.getCurrentPosition();
+            position = completed ? 0 : videoView.getCurrentPosition();
             videoView.pause();
         }
     }
@@ -708,7 +732,7 @@ public final class LocalMediaPlayerActivity extends Activity {
         ui.removeCallbacks(pollVideo);
         if (videoView != null && prepared) {
             playWhenReady = videoView.isPlaying();
-            position = videoView.getCurrentPosition();
+            position = completed ? 0 : videoView.getCurrentPosition();
             rememberPosition(this, task, position, videoView.getDuration());
             if (!isInPictureInPictureMode()) videoView.pause();
         }
@@ -719,7 +743,7 @@ public final class LocalMediaPlayerActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle saved) {
         if (videoView != null && prepared) {
-            position = videoView.getCurrentPosition();
+            position = completed ? 0 : videoView.getCurrentPosition();
             if (foreground || isInPictureInPictureMode()) playWhenReady = videoView.isPlaying();
         } else if (audioService != null) {
             final AudioPlaybackService.Snapshot snap = audioService.snapshot();
