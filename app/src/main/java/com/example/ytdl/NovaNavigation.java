@@ -2,6 +2,10 @@ package com.example.ytdl;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.Shape;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -34,12 +38,11 @@ final class NovaNavigation {
 
     static TextView tab(Context context, String label, boolean active,
                         View.OnClickListener clicked) {
-        final TextView view = Ui.mono(context, 13, Ui.MUTED);
+        final TextView view = Ui.mono(context, 12, Ui.MUTED);
         view.setText(label);
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(Ui.dp(context, 48));
-        view.setPadding(Ui.dp(context, 5), Ui.dp(context, 10),
-                Ui.dp(context, 5), Ui.dp(context, 10));
+        view.setPadding(0, Ui.dp(context, 5), 0, Ui.dp(context, 5));
         view.setClickable(true);
         view.setFocusable(true);
         view.setContentDescription(label.trim());
@@ -49,9 +52,9 @@ final class NovaNavigation {
     }
 
     static void style(Context context, TextView tab, boolean active) {
-        tab.setTextColor(active ? Ui.BG : Ui.MUTED);
+        tab.setTextColor(active ? Ui.ACCENT : Ui.MUTED);
         tab.setBackground(Ui.pressable(context, active
-                ? Ui.ACCENT : Ui.SURFACE_RAISED, Ui.ACCENT_SOFT, 17));
+                ? Ui.ACCENT_SOFT : Ui.SURFACE, Ui.SURFACE_RAISED, 14));
         tab.setSelected(active);
         final String state = NovaPreferences.text(context,
                 active ? "Selected" : "Not selected",
@@ -67,6 +70,43 @@ final class NovaNavigation {
         }
     }
 
+    private static ShapeDrawable icon(Context context, int destination, TextView label) {
+        ShapeDrawable drawable = new ShapeDrawable(new Shape() {
+            @Override public void draw(Canvas canvas, Paint paint) {
+                int saved = canvas.save();
+                canvas.scale(getWidth() / 24f, getHeight() / 24f);
+                paint.setAntiAlias(true);
+                paint.setStrokeWidth(2f);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(label.getCurrentTextColor());
+                if (destination == EXPLORE) {
+                    canvas.drawCircle(10, 10, 7, paint);
+                    canvas.drawLine(15, 15, 21, 21, paint);
+                } else if (destination == TRANSFERS) {
+                    canvas.drawLine(12, 3, 12, 15, paint);
+                    canvas.drawLine(7, 10, 12, 15, paint);
+                    canvas.drawLine(17, 10, 12, 15, paint);
+                    canvas.drawLine(4, 20, 20, 20, paint);
+                } else {
+                    canvas.drawRoundRect(3, 5, 21, 20, 3, 3, paint);
+                    canvas.drawLine(8, 2, 16, 2, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    android.graphics.Path play = new android.graphics.Path();
+                    play.moveTo(10, 9);
+                    play.lineTo(16, 12.5f);
+                    play.lineTo(10, 16);
+                    play.close();
+                    canvas.drawPath(play, paint);
+                }
+                canvas.restoreToCount(saved);
+            }
+        });
+        int size = Ui.dp(context, 21);
+        drawable.setBounds(0, 0, size, size);
+        return drawable;
+    }
+
     static LinearLayout bar(Context context, TextView explore, TextView transfers,
                             TextView library) {
         final LinearLayout wrap = new LinearLayout(context);
@@ -74,11 +114,15 @@ final class NovaNavigation {
         wrap.setLayoutDirection(NovaPreferences.arabic(context)
                 ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         wrap.setGravity(Gravity.CENTER_VERTICAL);
-        wrap.setPadding(Ui.dp(context, 15), Ui.dp(context, 11),
-                Ui.dp(context, 15), Ui.dp(context, 12));
-        wrap.setBackground(Ui.box(context, Ui.SURFACE, Ui.LINE, 0));
-        for (TextView tab : new TextView[]{explore, transfers, library}) {
+        wrap.setPadding(Ui.dp(context, 10), Ui.dp(context, 6),
+                Ui.dp(context, 10), Ui.dp(context, 6));
+        wrap.setBackgroundColor(Ui.SURFACE);
+        TextView[] tabs = {explore, transfers, library};
+        for (int i = 0; i < tabs.length; i++) {
+            TextView tab = tabs[i];
             tab.setMinHeight(Ui.dp(context, 52));
+            tab.setCompoundDrawablePadding(Ui.dp(context, 3));
+            tab.setCompoundDrawables(null, icon(context, i, tab), null, null);
         }
         wrap.addView(explore, new LinearLayout.LayoutParams(0, -2, 1f));
         final LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, -2, 1f);

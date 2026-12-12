@@ -21,9 +21,9 @@ public final class NovaDesignSystemTest {
     private final Context context = RuntimeEnvironment.getApplication();
 
     @Test public void novaPaletteUsesDistinctReadableSurfaces() {
-        assertEquals(Color.parseColor("#091022"), Ui.BG);
-        assertEquals(Color.parseColor("#8CE0FF"), Ui.ACCENT);
-        assertEquals(Color.parseColor("#F4A7FF"), Ui.SECONDARY);
+        assertEquals(Color.parseColor("#0D1014"), Ui.BG);
+        assertEquals(Color.parseColor("#D1FA55"), Ui.ACCENT);
+        assertEquals(Color.parseColor("#92DCCD"), Ui.SECONDARY);
         assertNotEquals(Ui.BG, Ui.TEXT);
         assertNotEquals(Ui.SURFACE, Ui.SURFACE_RAISED);
         assertNotEquals(Ui.ACCENT, Ui.ERR);
@@ -59,5 +59,29 @@ public final class NovaDesignSystemTest {
         assertEquals("YouTube", chip.getText().toString());
         assertTrue(chip.getMinHeight() >= Ui.dp(context, 32));
         assertNotNull(chip.getBackground());
+    }
+
+    @Test public void navigationUsesIconsAndKeepsLocalizedAccessibleLabels() {
+        TextView explore = NovaNavigation.tab(context, "استكشف", true, v -> {});
+        TextView downloads = NovaNavigation.tab(context, "التنزيلات", false, v -> {});
+        TextView library = NovaNavigation.tab(context, "المكتبة", false, v -> {});
+        LinearLayout bar = NovaNavigation.bar(context, explore, downloads, library);
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            TextView tab = (TextView) bar.getChildAt(i);
+            assertNotNull(tab.getCompoundDrawables()[1]);
+            assertEquals(tab.getText(), tab.getContentDescription());
+            assertTrue(tab.getMinHeight() >= Ui.dp(context, 48));
+        }
+        assertEquals(Ui.ACCENT, explore.getCurrentTextColor());
+        NovaNavigation.style(context, downloads, true);
+        assertEquals(Ui.ACCENT, downloads.getCurrentTextColor());
+    }
+
+    @Test public void labelsMeetContrastOnPrimaryAndRaisedSurfaces() {
+        for (int[] pair : new int[][]{{Ui.TEXT, Ui.SURFACE}, {Ui.MUTED, Ui.SURFACE_RAISED},
+                {Ui.ACCENT, Ui.ACCENT_SOFT}, {Ui.ACCENT, Ui.BG}, {Ui.MUTED, Ui.SURFACE},
+                {Ui.ERR, Ui.SURFACE_RAISED}, {Ui.OK, Ui.SURFACE_RAISED}}) {
+            assertTrue((Color.luminance(pair[0]) + .05) / (Color.luminance(pair[1]) + .05) >= 4.5);
+        }
     }
 }

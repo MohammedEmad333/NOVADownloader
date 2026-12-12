@@ -492,7 +492,7 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
 ## NOVA 1.7: offline library playback and favorites
 
 - **Library > Play** opens saved videos inside NOVA using Android's built-in
-  `VideoView` and `MediaController`. Tap the video for play/pause, timeline
+  `VideoView` and overlay controls. Tap the video for play/pause, timeline
   scrubbing and seeking; playback is local, with no remote-stream requests.
 - Only previously completed, recognized MediaStore video items can be opened
   internally. The player activity is not exported and accepts a library task ID,
@@ -953,3 +953,16 @@ History includes status badges and open/share actions.
 
 No WebView, new UI framework, or change to the queue's on-disk format is needed.
 The views style themselves on creation, replacing post-render UI mutations.
+
+## Android interface
+
+NOVA uses a charcoal background, lime primary actions, mint secondary accents
+and text labels for transfer states. The three navigation icons open Explore,
+Transfers and Library. Explore places discovery beside recent searches directly
+below the input. Scroll the Library tools independently to reach filters,
+collections and selection actions while keeping files visible.
+
+Shared view styles live in `Ui.java`, navigation in `NovaNavigation.java`
+and native dialog and launch colors in `res/values/styles.xml`. Keep the
+launcher and native theme aligned with the shared palette. Validate English
+and Arabic layouts using the [device checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md).

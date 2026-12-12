@@ -28,6 +28,7 @@ public final class SettingsActivity extends Activity {
     private void buildScreen() {
         final ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setFitsSystemWindows(true);
         scroll.setBackgroundColor(Ui.BG);
         final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -53,10 +54,11 @@ public final class SettingsActivity extends Activity {
                         "إعداداتك محفوظة على هذا الجهاز."));
         final LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, -2);
         headingParams.topMargin = Ui.dp(this, 23);
-        headingParams.bottomMargin = Ui.dp(this, 20);
+        headingParams.bottomMargin = Ui.dp(this, 12);
         root.addView(heading, headingParams);
 
-        final TextView languageLabel = addLabel(root, text("APP LANGUAGE", "لغة التطبيق"),
+        final LinearLayout preferences = Ui.panel(root);
+        final TextView languageLabel = addLabel(preferences, text("APP LANGUAGE", "لغة التطبيق"),
                 text("Choose English, Arabic, or follow your phone.",
                         "اختر العربية أو الإنجليزية أو لغة جهازك."));
         final String[] languageKeys = {"system", "en", "ar"};
@@ -64,7 +66,7 @@ public final class SettingsActivity extends Activity {
                 text("System default", "حسب لغة الجهاز"),
                 "English", "العربية"});
         linkLabel(languageLabel, language);
-        root.addView(language, row());
+        preferences.addView(language, row());
         language.setSelection(indexOf(languageKeys, NovaPreferences.languageChoice(this)));
         language.setOnItemSelectedListener(new Selected() {
             @Override public void selected(int position) {
@@ -76,14 +78,14 @@ public final class SettingsActivity extends Activity {
             }
         });
 
-        final TextView videoLabel = addLabel(root, text("PREFERRED VIDEO QUALITY", "جودة الفيديو المفضلة"),
+        final TextView videoLabel = addLabel(preferences, text("PREFERRED VIDEO QUALITY", "جودة الفيديو المفضلة"),
                 text("Matching video formats appear first when available.",
                         "تظهر الجودة المناسبة أولاً إن كانت متاحة."));
         final int[] qualityValues = {360, 480, 720, 1080, 2160};
         final Spinner quality = spinner(new String[]{
                 "360p", "480p", "720p", "1080p", "2160p"});
         linkLabel(videoLabel, quality);
-        root.addView(quality, row());
+        preferences.addView(quality, row());
         quality.setSelection(indexOf(qualityValues, NovaPreferences.videoHeight(this)));
         quality.setOnItemSelectedListener(new Selected() {
             @Override public void selected(int position) {
@@ -91,13 +93,13 @@ public final class SettingsActivity extends Activity {
             }
         });
 
-        final TextView mp3Label = addLabel(root, text("PREFERRED MP3 QUALITY", "جودة MP3 المفضلة"),
+        final TextView mp3Label = addLabel(preferences, text("PREFERRED MP3 QUALITY", "جودة MP3 المفضلة"),
                 text("Available MP3 formats will show your preference first.",
                         "ستظهر جودة MP3 المفضلة أولاً."));
         final int[] mp3Values = {128, 192, 320};
         final Spinner mp3 = spinner(new String[]{"128 kbps", "192 kbps", "320 kbps"});
         linkLabel(mp3Label, mp3);
-        root.addView(mp3, row());
+        preferences.addView(mp3, row());
         mp3.setSelection(indexOf(mp3Values, NovaPreferences.mp3Bitrate(this)));
         mp3.setOnItemSelectedListener(new Selected() {
             @Override public void selected(int position) {
@@ -105,7 +107,8 @@ public final class SettingsActivity extends Activity {
             }
         });
 
-        addLabel(root, text("NETWORK", "الشبكة"),
+        final LinearLayout network = Ui.panel(root);
+        addLabel(network, text("NETWORK", "الشبكة"),
                 text("Save mobile data when Wi-Fi is unavailable.",
                         "حافظ على بيانات الهاتف عند غياب Wi-Fi."));
         final CheckBox wifi = new CheckBox(this);
@@ -116,9 +119,10 @@ public final class SettingsActivity extends Activity {
         wifi.setChecked(DownloadService.wifiOnly(this));
         wifi.setOnCheckedChangeListener((button, checked) ->
                 DownloadService.setWifiOnly(this, checked));
-        root.addView(wifi, row());
+        network.addView(wifi, row());
 
-        addLabel(root, text("DOWNLOAD SCHEDULE", "جدولة التنزيلات"),
+        final LinearLayout schedule = Ui.panel(root);
+        addLabel(schedule, text("DOWNLOAD SCHEDULE", "جدولة التنزيلات"),
                 text("Optional daily time window and charging requirement.",
                         "اختَر وقتًا يوميًا محددًا أو اشترط توصيل الشاحن."));
         final CheckBox charging = new CheckBox(this);
@@ -129,7 +133,7 @@ public final class SettingsActivity extends Activity {
         charging.setChecked(DownloadSchedule.chargingOnly(this));
         charging.setOnCheckedChangeListener((button, checked) ->
                 DownloadSchedule.setChargingOnly(this, checked));
-        root.addView(charging, row());
+        schedule.addView(charging, row());
 
         final CheckBox daily = new CheckBox(this);
         daily.setText(text("Limit downloads to a daily time window",
@@ -138,7 +142,7 @@ public final class SettingsActivity extends Activity {
         daily.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
         daily.setChecked(DownloadSchedule.windowEnabled(this));
         daily.setMinHeight(Ui.dp(this, 52));
-        root.addView(daily, row());
+        schedule.addView(daily, row());
 
         final String[] hours = new String[24];
         for (int i = 0; i < hours.length; i++) {
@@ -171,7 +175,7 @@ public final class SettingsActivity extends Activity {
                 new LinearLayout.LayoutParams(0, -2, 1f);
         toParams.setMarginStart(Ui.dp(this, 8));
         times.addView(endColumn, toParams);
-        root.addView(times);
+        schedule.addView(times);
         start.setEnabled(daily.isChecked());
         end.setEnabled(daily.isChecked());
 
@@ -186,14 +190,14 @@ public final class SettingsActivity extends Activity {
         savedSchedule.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         final LinearLayout.LayoutParams savedParams = new LinearLayout.LayoutParams(-1, -2);
         savedParams.topMargin = Ui.dp(this, 12);
-        root.addView(savedSchedule, savedParams);
+        schedule.addView(savedSchedule, savedParams);
 
         final android.widget.Button applySchedule = Ui.button(this,
                 text("Save download schedule", "حفظ جدول التنزيلات"), false);
         applySchedule.setMinHeight(Ui.dp(this, 52));
         final LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(-1, -2);
         applyParams.topMargin = Ui.dp(this, 10);
-        root.addView(applySchedule, applyParams);
+        schedule.addView(applySchedule, applyParams);
         applySchedule.setOnClickListener(v -> {
             final int startHour = start.getSelectedItemPosition();
             final int endHour = end.getSelectedItemPosition();
@@ -222,9 +226,10 @@ public final class SettingsActivity extends Activity {
                         + "تُحفظ الدقائق السابقة إذا بقيت الساعة نفسها. "
                         + "يمكن أن تمتد الفترة لليوم التالي وقد يؤخر Android التذكيرات."));
         scheduleNote.setPadding(0, Ui.dp(this, 8), 0, 0);
-        root.addView(scheduleNote);
+        schedule.addView(scheduleNote);
 
-        addLabel(root, text("STORAGE & RECOVERY", "التخزين والاستعادة"),
+        final LinearLayout recovery = Ui.panel(root);
+        addLabel(recovery, text("STORAGE & RECOVERY", "التخزين والاستعادة"),
                 text("Check disk space and find safe-to-remove temporary files.",
                         "افحص المساحة والملفات المؤقتة الآمنة للتنظيف."));
         final android.widget.Button storage = Ui.button(this,
@@ -232,7 +237,7 @@ public final class SettingsActivity extends Activity {
         storage.setOnClickListener(v -> startActivity(
                 new android.content.Intent(this, StorageActivity.class)));
         storage.setMinHeight(Ui.dp(this, 54));
-        root.addView(storage, new LinearLayout.LayoutParams(-1, -2));
+        recovery.addView(storage, new LinearLayout.LayoutParams(-1, -2));
 
         final TextView note = Ui.sans(this, 12, Ui.MUTED);
         note.setText(text("Default qualities affect the order of offered formats, not "
@@ -262,7 +267,8 @@ public final class SettingsActivity extends Activity {
     }
 
     private TextView addLabel(LinearLayout root, String title, String detail) {
-        final TextView label = Ui.eyebrow(this, title);
+        final TextView label = Ui.overline(this, title);
+        label.setAccessibilityHeading(true);
         final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(this, 19);
         root.addView(label, lp);
@@ -285,7 +291,7 @@ public final class SettingsActivity extends Activity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
         spinner.setMinimumHeight(Ui.dp(this, 52));
-        spinner.setBackground(Ui.box(this, Ui.SURFACE_RAISED, Ui.LINE, 14));
+        Ui.field(spinner);
         return spinner;
     }
 

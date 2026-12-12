@@ -38,6 +38,7 @@ public final class StorageActivity extends Activity {
         final ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
         scroll.setFillViewport(true);
+        scroll.setFitsSystemWindows(true);
         final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(NovaPreferences.arabic(this)
@@ -49,7 +50,7 @@ public final class StorageActivity extends Activity {
         final Button back = Ui.button(this, tr("←  Settings", "الإعدادات  →"), false);
         back.setOnClickListener(v -> finish());
         back.setMinHeight(Ui.dp(this, 50));
-        root.addView(back, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(back, new LinearLayout.LayoutParams(-2, -2));
 
         final LinearLayout heading = Ui.section(this,
                 tr("NOVA / STORAGE", "نوفا / التخزين"),
@@ -64,7 +65,8 @@ public final class StorageActivity extends Activity {
 
         report = Ui.sans(this, 14, Ui.TEXT);
         report.setBackground(Ui.hero(this));
-        report.setMinHeight(Ui.dp(this, 160));
+        report.setLineSpacing(Ui.dp(this, 4), 1f);
+        report.setMinHeight(Ui.dp(this, 96));
         report.setPadding(Ui.dp(this, 16), Ui.dp(this, 18),
                 Ui.dp(this, 16), Ui.dp(this, 18));
         report.setText(tr("Checking storage…", "جاري فحص التخزين…"));
@@ -96,20 +98,21 @@ public final class StorageActivity extends Activity {
         final LinearLayout.LayoutParams sectionParams =
                 new LinearLayout.LayoutParams(-1, -2);
         sectionParams.topMargin = Ui.dp(this, 24);
-        root.addView(pendingSection, sectionParams);
+        final LinearLayout recovery = Ui.panel(root);
+        recovery.addView(pendingSection, sectionParams);
 
         pendingReport = Ui.sans(this, 13, Ui.TEXT);
         pendingReport.setText(tr("Checking recorded media…", "جاري فحص الوسائط المسجلة…"));
         pendingReport.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         pendingReport.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        root.addView(pendingReport);
+        recovery.addView(pendingReport);
 
         pendingCleanup = Ui.button(this,
                 tr("Remove abandoned pending saves", "حذف عمليات الحفظ المعلقة المهجورة"), false);
         pendingCleanup.setEnabled(false);
         pendingCleanup.setOnClickListener(v -> confirmPendingCleanup());
         pendingCleanup.setMinHeight(Ui.dp(this, 54));
-        root.addView(pendingCleanup, new LinearLayout.LayoutParams(-1, -2));
+        recovery.addView(pendingCleanup, new LinearLayout.LayoutParams(-1, -2));
 
         final TextView note = Ui.sans(this, 12, Ui.MUTED);
         note.setText(tr("NOVA only cleans recognized task cache files older than 24 hours "
@@ -118,7 +121,7 @@ public final class StorageActivity extends Activity {
                 "يحذف NOVA فقط ملفات المهام المؤقتة المعروفة التي مر عليها ٢٤ ساعة "
                         + "عند عدم وجود تنزيل نشط. التنزيلات المتوقفة والمنتظرة محمية، "
                         + "ولا يتعرض للوسائط المحفوظة أو ملفات التطبيقات الأخرى."));
-        note.setPadding(0, Ui.dp(this, 17), 0, 0);
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
         root.addView(note);
         setContentView(scroll);
     }

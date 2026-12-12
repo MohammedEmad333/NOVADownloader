@@ -19,6 +19,7 @@ public final class LinkRouterActivity extends Activity {
         root.setPadding(Ui.dp(this, 24), Ui.dp(this, 24),
                 Ui.dp(this, 24), Ui.dp(this, 24));
         final TextView mark = Ui.headline(this, 40);
+        mark.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         mark.setText("✦");
         mark.setGravity(Gravity.CENTER);
         mark.setTextColor(Ui.BG);
@@ -32,7 +33,7 @@ public final class LinkRouterActivity extends Activity {
         root.addView(heading, hp);
         final TextView status = Ui.sans(this, 14, Ui.MUTED);
         status.setGravity(Gravity.CENTER);
-        status.setText("Opening your media universe…");
+        status.setText(NovaPreferences.text(this, "Opening shared media…", "جارٍ فتح الوسائط المشتركة…"));
         final LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.topMargin = Ui.dp(this, 7);
         root.addView(status, sp);

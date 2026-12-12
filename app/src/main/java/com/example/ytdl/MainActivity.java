@@ -205,51 +205,25 @@ public class MainActivity extends Activity {
     }
 
     private View buildHeader() {
-        final LinearLayout shell = new LinearLayout(this);
-        shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setPadding(Ui.dp(this, 16), Ui.dp(this, 14),
-                Ui.dp(this, 16), Ui.dp(this, 9));
-
         final LinearLayout banner = new LinearLayout(this);
-        banner.setOrientation(LinearLayout.HORIZONTAL);
         banner.setGravity(Gravity.CENTER_VERTICAL);
-        banner.setPadding(Ui.dp(this, 17), Ui.dp(this, 15),
-                Ui.dp(this, 15), Ui.dp(this, 15));
-        banner.setBackground(Ui.hero(this));
-
-        final TextView emblem = Ui.headline(this, 29);
+        int side = Ui.dp(this, 18);
+        int vertical = Ui.dp(this, getResources().getConfiguration().screenHeightDp < 480 ? 2 : 10);
+        banner.setPadding(side, vertical, side, vertical);
+        final TextView emblem = Ui.headline(this, 24);
         emblem.setText("✦");
         emblem.setTextColor(Ui.BG);
         emblem.setGravity(Gravity.CENTER);
         emblem.setBackground(Ui.glow(this));
-        emblem.setContentDescription("Nova media");
-        banner.addView(emblem, new LinearLayout.LayoutParams(
-                Ui.dp(this, 51), Ui.dp(this, 51)));
-
-        final LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        final LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, -2, 1f);
-        bp.leftMargin = Ui.dp(this, 13);
-        banner.addView(brand, bp);
-
-        final TextView eyebrow = Ui.eyebrow(this, "YOUR MEDIA UNIVERSE");
-        brand.addView(eyebrow);
-        final TextView title = Ui.headline(this, 27);
+        emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        banner.addView(emblem, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
+        final TextView title = Ui.headline(this, 22);
         title.setText("NOVA");
         title.setLetterSpacing(.10f);
-        final LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
-        tp.topMargin = Ui.dp(this, 2);
-        brand.addView(title, tp);
-
-        final TextView library = Ui.chip(this, tr("Library", "المكتبة"), Ui.TEXT);
-        library.setMinWidth(Ui.dp(this, 62));
-        library.setMinHeight(Ui.dp(this, 48));
-        library.setContentDescription("Open saved downloads library");
-        library.setClickable(true);
-        library.setFocusable(true);
-        library.setBackground(Ui.pressable(this, Ui.SURFACE_RAISED, Ui.ACCENT_SOFT, 15));
-        library.setOnClickListener(v -> openLibrary());
-        banner.addView(library);
+        title.setSingleLine();
+        final LinearLayout.LayoutParams brand = new LinearLayout.LayoutParams(0, -2, 1f);
+        brand.setMarginStart(Ui.dp(this, 12));
+        banner.addView(title, brand);
         final TextView settings = Ui.chip(this, "⚙", Ui.ACCENT);
         settings.setMinHeight(Ui.dp(this, 48));
         settings.setMinWidth(Ui.dp(this, 48));
@@ -259,10 +233,10 @@ public class MainActivity extends Activity {
         settings.setBackground(Ui.pressable(this, Ui.SURFACE_RAISED, Ui.ACCENT_SOFT, 15));
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         final LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.leftMargin = Ui.dp(this, 7);
+        sp.setMarginStart(Ui.dp(this, 7));
         banner.addView(settings, sp);
-        shell.addView(banner);
-        return shell;
+        settings.setTextSize(21);
+        return banner;
     }
 
     private void openLibrary() {
@@ -270,11 +244,11 @@ public class MainActivity extends Activity {
     }
 
     private View buildTabs() {
-        fetchTabLabel = NovaNavigation.tab(this, tr("✦  Explore", "✦  استكشف"),
+        fetchTabLabel = NovaNavigation.tab(this, tr("Explore", "استكشف"),
                 true, v -> selectTab(true));
-        queueTabLabel = NovaNavigation.tab(this, tr("↓  Transfers", "↓  التنزيلات"),
+        queueTabLabel = NovaNavigation.tab(this, tr("Transfers", "التنزيلات"),
                 false, v -> selectTab(false));
-        libraryTabLabel = NovaNavigation.tab(this, tr("▣  Library", "▣  المكتبة"),
+        libraryTabLabel = NovaNavigation.tab(this, tr("Library", "المكتبة"),
                 false, v -> openLibrary());
         return NovaNavigation.bar(this, fetchTabLabel, queueTabLabel, libraryTabLabel);
     }
@@ -332,13 +306,13 @@ public class MainActivity extends Activity {
         final TextView twitter = Ui.chip(this, "𝕏 X / Twitter", Ui.ACCENT);
         sources.addView(youtube);
         final LinearLayout.LayoutParams sc = new LinearLayout.LayoutParams(-2, -2);
-        sc.leftMargin = Ui.dp(this, 7);
+        sc.setMarginStart(Ui.dp(this, 7));
         sources.addView(soundcloud, sc);
         final LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.leftMargin = Ui.dp(this, 7);
+        sp.setMarginStart(Ui.dp(this, 7));
         sources.addView(spotify, sp);
         final LinearLayout.LayoutParams tw = new LinearLayout.LayoutParams(-2, -2);
-        tw.leftMargin = Ui.dp(this, 7);
+        tw.setMarginStart(Ui.dp(this, 7));
         sources.addView(twitter, tw);
         // Keep source chips usable even on narrow phones and with large accessibility text.
         final android.widget.HorizontalScrollView sourceScroll =
@@ -361,20 +335,37 @@ public class MainActivity extends Activity {
         urlInput.setSingleLine(false);
         urlInput.setMaxLines(2);
         urlInput.setMinHeight(Ui.dp(this, 54));
-        urlInput.setBackground(Ui.box(this, Ui.SURFACE_RAISED, Ui.ACCENT_SOFT, 19));
+        Ui.field(urlInput);
         urlInput.setPadding(Ui.dp(this, 16), Ui.dp(this, 11),
                 Ui.dp(this, 16), Ui.dp(this, 11));
         root.addView(urlInput, new LinearLayout.LayoutParams(-1, -2));
 
+        final LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setBaselineAligned(false);
+        final Button recent = Ui.button(this, tr("Recent", "الأخيرة"), false);
+        recent.setOnClickListener(v -> showRecentSearches());
+        fetchButton = Ui.button(this, tr("Discover media  →", "اكتشف الوسائط  ←"), true);
+        fetchButton.setOnClickListener(v -> fetch(urlInput.getText().toString().trim()));
+        final LinearLayout.LayoutParams recentParams = new LinearLayout.LayoutParams(0, -2, .8f);
+        final LinearLayout.LayoutParams fetchParams = new LinearLayout.LayoutParams(0, -2, 1.5f);
+        fetchParams.setMarginStart(Ui.dp(this, 9));
+        actions.addView(recent, recentParams);
+        actions.addView(fetchButton, fetchParams);
+        final LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
+        actionParams.topMargin = Ui.dp(this, 9);
+        root.addView(actions, actionParams);
+
         final LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
+        quick.setBaselineAligned(false);
         final Button paste = Ui.button(this, tr("Paste", "لصق"), false);
         paste.setOnClickListener(v -> pasteFromClipboard());
         final Button pasteFetch = Ui.button(this, tr("Paste & preview", "لصق ومعاينة"), false);
         pasteFetch.setOnClickListener(v -> pasteAndFetchFromClipboard());
-        final LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 47), 1f);
-        final LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 47), 1f);
-        p2.leftMargin = Ui.dp(this, 9);
+        final LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1f);
+        final LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        p2.setMarginStart(Ui.dp(this, 9));
         quick.addView(paste, p1);
         quick.addView(pasteFetch, p2);
         final LinearLayout.LayoutParams quickParams = new LinearLayout.LayoutParams(-1, -2);
@@ -383,18 +374,19 @@ public class MainActivity extends Activity {
 
         final LinearLayout localTools = new LinearLayout(this);
         localTools.setOrientation(LinearLayout.HORIZONTAL);
+        localTools.setBaselineAligned(false);
         final Button openX = Ui.button(this,
                 tr("Open post in X", "فتح المنشور في X"), false);
         openX.setOnClickListener(v -> openPostInX());
-        localTools.addView(openX, new LinearLayout.LayoutParams(0, Ui.dp(this, 49), 1f));
+        localTools.addView(openX, new LinearLayout.LayoutParams(0, -2, 1f));
         final Button importLocal = Ui.button(this,
                 tr("Import saved video", "استيراد فيديو محفوظ"), false);
         importLocal.setOnClickListener(v -> startActivity(
                 new Intent(this, HistoryActivity.class)
                         .putExtra(HistoryActivity.EXTRA_START_IMPORT, true)));
         final LinearLayout.LayoutParams localParams =
-                new LinearLayout.LayoutParams(0, Ui.dp(this, 49), 1f);
-        localParams.leftMargin = Ui.dp(this, 8);
+                new LinearLayout.LayoutParams(0, -2, 1f);
+        localParams.setMarginStart(Ui.dp(this, 8));
         localTools.addView(importLocal, localParams);
         final LinearLayout.LayoutParams toolsParams =
                 new LinearLayout.LayoutParams(-1, -2);
@@ -426,13 +418,13 @@ public class MainActivity extends Activity {
 
         searchSourceSpinner = compactSpinner(new String[]{
                 tr("All sources", "كل المصادر"), "YouTube", "SoundCloud"});
-        filters.addView(searchSourceSpinner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 47)));
+        filters.addView(searchSourceSpinner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
         searchDurationSpinner = compactSpinner(new String[]{
                 tr("Any duration", "كل المدد"), tr("Under 4 min", "أقل من ٤ دقائق"),
                 tr("4–20 min", "٤–٢٠ دقيقة"), tr("20+ min", "أكثر من ٢٠ دقيقة")
         });
         searchDurationSpinner.setOnItemSelectedListener(searchRefreshListener());
-        final LinearLayout.LayoutParams dParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 47));
+        final LinearLayout.LayoutParams dParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
         dParams.topMargin = Ui.dp(this, 7);
         filters.addView(searchDurationSpinner, dParams);
         searchSortSpinner = compactSpinner(new String[]{
@@ -441,24 +433,9 @@ public class MainActivity extends Activity {
                 tr("Longest first", "الأطول أولاً")
         });
         searchSortSpinner.setOnItemSelectedListener(searchRefreshListener());
-        final LinearLayout.LayoutParams sParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 47));
+        final LinearLayout.LayoutParams sParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
         sParams.topMargin = Ui.dp(this, 7);
         filters.addView(searchSortSpinner, sParams);
-
-        final LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        final Button recent = Ui.button(this, tr("Recent", "الأخيرة"), false);
-        recent.setOnClickListener(v -> showRecentSearches());
-        fetchButton = Ui.button(this, tr("Discover media  →", "اكتشف الوسائط  ←"), true);
-        fetchButton.setOnClickListener(v -> fetch(urlInput.getText().toString().trim()));
-        final LinearLayout.LayoutParams recentParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 53), .8f);
-        final LinearLayout.LayoutParams fetchParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 53), 1.5f);
-        fetchParams.leftMargin = Ui.dp(this, 9);
-        actions.addView(recent, recentParams);
-        actions.addView(fetchButton, fetchParams);
-        final LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
-        actionParams.topMargin = Ui.dp(this, 9);
-        root.addView(actions, actionParams);
 
         preview = new ImageView(this);
         preview.setAdjustViewBounds(true);
@@ -623,14 +600,14 @@ public class MainActivity extends Activity {
                                           final ViewGroup parent) {
                 final TextView v = (TextView) super.getView(position, convertView, parent);
                 v.setTextColor(Ui.TEXT);
-                v.setTypeface(Typeface.MONOSPACE);
+                v.setTypeface(Typeface.DEFAULT);
                 v.setTextSize(Ui.size(12));
                 return v;
             }
         };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
-        spinner.setBackground(Ui.box(this, Ui.SURFACE, Ui.LINE, 6));
+        Ui.field(spinner);
         return spinner;
     }
 
@@ -709,6 +686,7 @@ public class MainActivity extends Activity {
 
         final LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setBaselineAligned(false);
         final Button pauseAll = Ui.button(this, tr("Pause all", "إيقاف الكل"), false);
         pauseAll.setOnClickListener(v -> { BatchControls.pauseAll(this); refreshQueue(); });
         final Button resumeAll = Ui.button(this, tr("Resume all", "استئناف الكل"), true);
@@ -728,10 +706,10 @@ public class MainActivity extends Activity {
         });
         actions.addView(pauseAll, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
         final LinearLayout.LayoutParams resumeParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f);
-        resumeParams.leftMargin = Ui.dp(this, 7);
+        resumeParams.setMarginStart(Ui.dp(this, 7));
         actions.addView(resumeAll, resumeParams);
         final LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f);
-        cancelParams.leftMargin = Ui.dp(this, 7);
+        cancelParams.setMarginStart(Ui.dp(this, 7));
         actions.addView(cancelAll, cancelParams);
         final LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, -2);
         actionsParams.topMargin = Ui.dp(this, 8);
@@ -760,7 +738,7 @@ public class MainActivity extends Activity {
         });
         utilities.addView(pauseAfterCurrent, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
         final LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f);
-        retryParams.leftMargin = Ui.dp(this, 8);
+        retryParams.setMarginStart(Ui.dp(this, 8));
         utilities.addView(retryFailed, retryParams);
         final LinearLayout.LayoutParams utilityParams = new LinearLayout.LayoutParams(-1, -2);
         utilityParams.topMargin = Ui.dp(this, 8);
@@ -1745,7 +1723,7 @@ public class MainActivity extends Activity {
             final TextView state = Ui.chip(MainActivity.this,
                     task.state.label, stateColor(task.state));
             final LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(-2, -2);
-            stateParams.leftMargin = Ui.dp(MainActivity.this, 8);
+            stateParams.setMarginStart(Ui.dp(MainActivity.this, 8));
             top.addView(state, stateParams);
             card.addView(top);
 
@@ -1781,10 +1759,16 @@ public class MainActivity extends Activity {
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(stateColor(task.state)));
         bar.setProgressBackgroundTintList(
                 android.content.res.ColorStateList.valueOf(Ui.LINE));
-        bar.setContentDescription(percent + "% completed");
+        bar.setContentDescription(tr(percent + "% completed", "تم تنزيل " + percent + "٪"));
         final LinearLayout wrap = new LinearLayout(this);
         wrap.setGravity(Gravity.CENTER_VERTICAL);
-        wrap.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 7)));
+        wrap.addView(bar, new LinearLayout.LayoutParams(0, Ui.dp(this, 8), 1f));
+        final TextView amount = Ui.mono(this, 12, stateColor(task.state));
+        amount.setText(percent + "%");
+        amount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams label = new LinearLayout.LayoutParams(-2, -2);
+        label.setMarginStart(Ui.dp(this, 12));
+        wrap.addView(amount, label);
         return wrap;
     }
 
@@ -1980,7 +1964,7 @@ public class MainActivity extends Activity {
 
         queueSnapshot = visible;
         if (queueTabLabel != null) {
-            final String title = tr("↓  Transfers", "↓  التنزيلات");
+            final String title = tr("Transfers", "التنزيلات");
             queueTabLabel.setText(remaining > 0 ? title + " · " + remaining : title);
         }
         if (queueAdapter != null) queueAdapter.notifyDataSetChanged();
