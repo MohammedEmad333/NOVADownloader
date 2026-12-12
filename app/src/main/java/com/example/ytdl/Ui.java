@@ -22,15 +22,15 @@ import java.util.Locale;
  * Shared luminous colors, surfaces, typography, interaction states and touch targets.
  */
 public final class Ui {
-    public static final int BG = Color.parseColor("#091022");
-    public static final int SURFACE = Color.parseColor("#141F35");
-    public static final int SURFACE_RAISED = Color.parseColor("#1D2B46");
-    public static final int LINE = Color.parseColor("#304461");
-    public static final int TEXT = Color.parseColor("#F6FAFF");
-    public static final int MUTED = Color.parseColor("#A8B7CF");
-    public static final int ACCENT = Color.parseColor("#8CE0FF");
-    public static final int ACCENT_SOFT = Color.parseColor("#224761");
-    public static final int SECONDARY = Color.parseColor("#F4A7FF");
+    public static final int BG = Color.parseColor("#0D1014");
+    public static final int SURFACE = Color.parseColor("#171C21");
+    public static final int SURFACE_RAISED = Color.parseColor("#22292F");
+    public static final int LINE = Color.parseColor("#38424B");
+    public static final int TEXT = Color.parseColor("#F6F8F9");
+    public static final int MUTED = Color.parseColor("#B3BEC8");
+    public static final int ACCENT = Color.parseColor("#D1FA55");
+    public static final int ACCENT_SOFT = Color.parseColor("#334226");
+    public static final int SECONDARY = Color.parseColor("#92DCCD");
     public static final int OK = Color.parseColor("#75E8B5");
     public static final int ERR = Color.parseColor("#FF95AA");
     public static final int WARNING = Color.parseColor("#FFC978");
@@ -68,19 +68,22 @@ public final class Ui {
     public static GradientDrawable hero(final Context context) {
         final GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#343D7E"), Color.parseColor("#213D66"), SURFACE});
-        background.setCornerRadius(dp(context, 28));
-        background.setStroke(dp(context, 1), Color.parseColor("#5066A2"));
+                new int[]{Color.parseColor("#283825"), Color.parseColor("#1D2825"), SURFACE});
+        background.setCornerRadius(dp(context, 20));
+        background.setStroke(dp(context, 1), Color.parseColor("#40543A"));
         return background;
     }
 
     public static StateListDrawable pressable(final Context context, final int resting,
                                               final int pressed, final float radiusDp) {
         final StateListDrawable states = new StateListDrawable();
+        boolean primary = resting == ACCENT;
+        states.addState(new int[]{-android.R.attr.state_enabled},
+                box(context, primary ? 0xff899670 : SURFACE, LINE, radiusDp));
         states.addState(new int[]{android.R.attr.state_pressed},
-                box(context, pressed, resting == ACCENT ? Color.TRANSPARENT : LINE, radiusDp));
+                box(context, primary ? 0xffb6db46 : pressed, primary ? Color.TRANSPARENT : LINE, radiusDp));
         states.addState(new int[]{android.R.attr.state_focused},
-                box(context, SURFACE_RAISED, ACCENT, radiusDp));
+                box(context, primary ? ACCENT : SURFACE_RAISED, primary ? TEXT : ACCENT, radiusDp));
         states.addState(new int[]{}, box(context, resting,
                 resting == ACCENT ? Color.TRANSPARENT : LINE, radiusDp));
         return states;
@@ -91,7 +94,7 @@ public final class Ui {
         text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         text.setTextSize(size(sizeSp));
         text.setTextColor(color);
-        text.setIncludeFontPadding(false);
+        text.setIncludeFontPadding(NovaPreferences.arabic(context));
         return text;
     }
 
@@ -100,21 +103,21 @@ public final class Ui {
         text.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         text.setTextSize(size(sizeSp));
         text.setTextColor(color);
-        text.setIncludeFontPadding(false);
+        text.setIncludeFontPadding(NovaPreferences.arabic(context));
         return text;
     }
 
     public static TextView headline(final Context context, final float sizeSp) {
         final TextView text = sans(context, sizeSp, TEXT);
         text.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        text.setLetterSpacing(-0.025f);
+        text.setLetterSpacing(NovaPreferences.arabic(context) ? 0 : -.02f);
         return text;
     }
 
     public static TextView overline(final Context context, final String label) {
         final TextView text = mono(context, 11, ACCENT);
         text.setText(label.toUpperCase(Locale.US));
-        text.setLetterSpacing(.16f);
+        text.setLetterSpacing(NovaPreferences.arabic(context) ? 0 : .10f);
         return text;
     }
 
@@ -125,23 +128,24 @@ public final class Ui {
         button.setTextSize(size(14));
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         button.setTextColor(primary ? BG : TEXT);
+        button.setMinWidth(dp(context, 48));
         button.setMinHeight(dp(context, 48));
         button.setMinimumWidth(dp(context, 48));
-        button.setPadding(dp(context, 13), 0, dp(context, 13), 0);
+        button.setPadding(dp(context, 11), dp(context, 6), dp(context, 11), dp(context, 6));
         button.setStateListAnimator(null);
         button.setBackground(pressable(context, primary ? ACCENT : SURFACE_RAISED,
-                primary ? Color.parseColor("#66CAE9") : ACCENT_SOFT, 16));
+                primary ? Color.parseColor("#B6DB46") : ACCENT_SOFT, 16));
         return button;
     }
 
     public static TextView chip(final Context context, final String label, final int accentColor) {
-        final TextView text = mono(context, 11, accentColor);
+        final TextView text = mono(context, 12, accentColor);
         text.setText(label);
         text.setGravity(Gravity.CENTER);
         text.setMinHeight(dp(context, 32));
         text.setPadding(dp(context, 11), dp(context, 5),
                 dp(context, 11), dp(context, 5));
-        text.setBackground(box(context, SURFACE_RAISED, LINE, 13));
+        text.setBackground(box(context, (accentColor & 0xffffff) | 0x17000000, Color.TRANSPARENT, 16));
         return text;
     }
 
@@ -151,7 +155,7 @@ public final class Ui {
         root.setOrientation(LinearLayout.VERTICAL);
         final TextView upper = overline(context, eyebrow);
         root.addView(upper);
-        final TextView heading = headline(context, 22);
+        final TextView heading = headline(context, 24);
         heading.setText(title);
         heading.setAccessibilityHeading(true);
         final LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
@@ -167,6 +171,33 @@ public final class Ui {
             root.addView(detail, sp);
         }
         return root;
+    }
+
+    static LinearLayout panel(LinearLayout parent) {
+        Context context = parent.getContext();
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int gap = dp(context, 16);
+        card.setPadding(gap, 0, gap, gap);
+        card.setBackground(box(context, SURFACE, LINE, 18));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(context, 12);
+        parent.addView(card, params);
+        return card;
+    }
+
+    static void field(View input) {
+        Context context = input.getContext();
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused},
+                box(context, SURFACE_RAISED, ACCENT, 14));
+        background.addState(new int[]{}, box(context, SURFACE_RAISED, LINE, 14));
+        input.setBackground(background);
+        if (input instanceof android.widget.Spinner) {
+            android.widget.Spinner spinner = (android.widget.Spinner) input;
+            spinner.setMinimumHeight(dp(context, 48));
+            spinner.setPopupBackgroundDrawable(box(context, SURFACE_RAISED, LINE, 14));
+        }
     }
 
     public static void applyChrome(final Activity activity) {
@@ -188,7 +219,7 @@ public final class Ui {
     public static TextView eyebrow(final Context context, final String label) {
         final TextView text = mono(context, 11, SECONDARY);
         text.setText(label.toUpperCase(Locale.US));
-        text.setLetterSpacing(.12f);
+        text.setLetterSpacing(NovaPreferences.arabic(context) ? 0 : .08f);
         return text;
     }
 
@@ -196,7 +227,7 @@ public final class Ui {
     public static GradientDrawable glow(final Context context) {
         final GradientDrawable glow = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#8CE0FF"), Color.parseColor("#D6A0FF")});
+                new int[]{Color.parseColor("#D1FA55"), Color.parseColor("#A8DE72")});
         glow.setCornerRadius(dp(context, 20));
         return glow;
     }

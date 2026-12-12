@@ -52,7 +52,7 @@ public final class LocalMediaPlayerActivity extends Activity {
     private SeekBar videoSeek;
     private TextView audioTime, videoTime;
     private Button audioToggle, skipBack, skipForward, speedButton, pipButton;
-    private static final int LIME = 0xffd1fa55;
+    private static final int LIME = Ui.ACCENT;
     private View videoControls, header;
     private Button toggle;
     private boolean completed, buffering, hidden;
@@ -249,7 +249,12 @@ public final class LocalMediaPlayerActivity extends Activity {
         root.addView(speedButton, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
         root.addView(status);
         root.addView(external, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
-        setContentView(root);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFitsSystemWindows(true);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.addView(root);
+        setContentView(scroll);
         connectAudio();
     }
 
@@ -297,7 +302,7 @@ public final class LocalMediaPlayerActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         header = top;
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(0xdd091022);
+        top.setBackgroundColor(0xdd000000 | (Ui.BG & 0xffffff));
         action(top, rtl ? "→" : "←", tr("Back to Library", "العودة للمكتبة"), v -> finish());
         TextView title = Ui.headline(this, 16);
         title.setSingleLine();
@@ -313,7 +318,7 @@ public final class LocalMediaPlayerActivity extends Activity {
         LinearLayout tools = new LinearLayout(this);
         videoControls = tools;
         tools.setOrientation(LinearLayout.VERTICAL);
-        tools.setBackgroundColor(0xe6091022);
+        tools.setBackgroundColor(0xe6000000 | (Ui.BG & 0xffffff));
         int gap = Ui.dp(this, 8);
         tools.setPadding(gap, gap, gap, gap);
         LinearLayout info = new LinearLayout(this);
@@ -490,17 +495,21 @@ public final class LocalMediaPlayerActivity extends Activity {
         final LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER);
-        panel.setBackground(Ui.box(this, Ui.SURFACE, Ui.LINE, 20));
+        panel.setBackground(Ui.hero(this));
         panel.setPadding(Ui.dp(this, 18), Ui.dp(this, 24),
                 Ui.dp(this, 18), Ui.dp(this, 24));
-        final LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(-1, 0, 1f);
+        final LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(-1, -2, 1f);
+        panelParams.bottomMargin = Ui.dp(this, 12);
         panelParams.topMargin = Ui.dp(this, 15);
         root.addView(panel, panelParams);
 
         final TextView symbol = Ui.headline(this, 38);
         symbol.setText("♫");
+        symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        symbol.setTextColor(Ui.BG);
+        symbol.setBackground(Ui.glow(this));
         symbol.setGravity(Gravity.CENTER);
-        panel.addView(symbol, new LinearLayout.LayoutParams(-1, Ui.dp(this, 96)));
+        panel.addView(symbol, new LinearLayout.LayoutParams(Ui.dp(this, 80), Ui.dp(this, 80)));
 
         audioTime = Ui.mono(this, 14, Ui.MUTED);
         audioTime.setText("0:00 / 0:00");
@@ -508,6 +517,8 @@ public final class LocalMediaPlayerActivity extends Activity {
         panel.addView(audioTime, new LinearLayout.LayoutParams(-1, Ui.dp(this, 42)));
 
         audioSeek = new SeekBar(this);
+        audioSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        audioSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         audioSeek.setMax(1);
         audioSeek.setEnabled(false);
         audioSeek.setContentDescription(tr("Seek audio position", "تغيير موضع التشغيل"));
@@ -532,7 +543,9 @@ public final class LocalMediaPlayerActivity extends Activity {
                 updateAudioUi();
             }
         });
-        panel.addView(audioToggle, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
+        LinearLayout.LayoutParams play = new LinearLayout.LayoutParams(-1, -2);
+        play.topMargin = Ui.dp(this, 10);
+        panel.addView(audioToggle, play);
     }
 
     private void connectAudio() {
@@ -585,8 +598,10 @@ public final class LocalMediaPlayerActivity extends Activity {
         skipForward.setEnabled(false);
         skipBack.setOnClickListener(v -> skip(-SKIP_MS));
         skipForward.setOnClickListener(v -> skip(SKIP_MS));
-        row.addView(skipBack, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
-        row.addView(skipForward, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f));
+        row.addView(skipBack, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams next = new LinearLayout.LayoutParams(0, -2, 1f);
+        next.setMarginStart(Ui.dp(this, 8));
+        row.addView(skipForward, next);
         parent.addView(row);
     }
 
