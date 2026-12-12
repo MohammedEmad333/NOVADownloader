@@ -8,6 +8,7 @@ import android.media.*;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.VideoView;
 
@@ -99,10 +100,54 @@ public class VideoSurfaceTest {
                 + " while playing at 9:16");
     }
 
+    private void exerciseTransport(ActivityScenario<LocalMediaPlayerActivity> scenario) throws Exception {
+        Field player = LocalMediaPlayerActivity.class.getDeclaredField("videoPlayer");
+        player.setAccessible(true);
+        Field toggle = LocalMediaPlayerActivity.class.getDeclaredField("toggle");
+        Field speed = LocalMediaPlayerActivity.class.getDeclaredField("speedButton");
+        Field forward = LocalMediaPlayerActivity.class.getDeclaredField("skipForward");
+        Field back = LocalMediaPlayerActivity.class.getDeclaredField("skipBack");
+        for (Field button : new Field[]{toggle, speed, forward, back}) button.setAccessible(true);
+        scenario.onActivity(a -> {
+            try {
+                MediaPlayer mp = (MediaPlayer) player.get(a);
+                assertTrue(mp.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) >= 0);
+                assertTrue(mp.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO) >= 0);
+                ((View) toggle.get(a)).performClick();
+                assertFalse(video(a).isPlaying());
+                ((View) speed.get(a)).performClick();
+                assertFalse("Speed changes must preserve pause", video(a).isPlaying());
+                ((View) forward.get(a)).performClick();
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        });
+        AtomicBoolean sought = new AtomicBoolean();
+        for (int i = 0; i < 50 && !sought.get(); i++) {
+            SystemClock.sleep(100);
+            scenario.onActivity(a -> sought.set(video(a).getCurrentPosition() >= 9000));
+        }
+        assertTrue("Seek while paused", sought.get());
+        scenario.onActivity(a -> {
+            try {
+                ((View) back.get(a)).performClick();
+                ((View) toggle.get(a)).performClick();
+                assertEquals(1.25f, ((MediaPlayer) player.get(a)).getPlaybackParams().getSpeed(), 0.01f);
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        });
+        awaitFrame(scenario, true);
+    }
+
     @Test public void mergedAvcAndAacRemainVisibleThroughRecreation() throws Exception {
         File dir = Files.createTempDirectory(context.getCacheDir().toPath(), "surface").toFile();
         ContentResolver resolver = context.getContentResolver();
         Uri uri = null;
+        String language = NovaPreferences.languageChoice(context);
+        NovaPreferences.setLanguage(context, "en");
+        int originalSpeed = PlaybackSpeed.load(context);
+        PlaybackSpeed.save(context, PlaybackSpeed.DEFAULT);
         DownloadService.ensureLoaded(context);
         // Isolate the synthetic task from the persistent queue.
         Field field = DownloadService.class.getDeclaredField("TASKS");
@@ -140,10 +185,18 @@ public class VideoSurfaceTest {
                 awaitFrame(scenario, false);
                 scenario.onActivity(a -> video(a).setBackground(null));
                 awaitFrame(scenario, true);
+                scenario.onActivity(a -> assertEquals(View.LAYOUT_DIRECTION_LTR,
+                        ((View) video(a).getParent()).getLayoutDirection()));
+                NovaPreferences.setLanguage(context, "ar");
                 scenario.recreate();
+                scenario.onActivity(a -> assertEquals(View.LAYOUT_DIRECTION_RTL,
+                        ((View) video(a).getParent()).getLayoutDirection()));
                 awaitFrame(scenario, true);
+                exerciseTransport(scenario);
             }
         } finally {
+            NovaPreferences.setLanguage(context, language);
+            PlaybackSpeed.save(context, originalSpeed);
             tasks.remove(task);
             LocalMediaPlayerActivity.rememberPosition(context, task, 0, 0);
             if (uri != null) resolver.delete(uri, null, null);

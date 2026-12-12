@@ -272,8 +272,10 @@ public final class LibraryPlaybackTest {
                     stage.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
                     stage.layout(0, 0, w, h);
-                    assertEquals(language.equals("ar") ? View.LAYOUT_DIRECTION_RTL
-                            : View.LAYOUT_DIRECTION_LTR, stage.getLayoutDirection());
+                    // The host test does not load the manifest RTL flag. Verify
+                    // resolved direction separately on the Android emulators.
+                    assertEquals(language.equals("ar") ? "العودة للمكتبة" : "Back to Library",
+                            ((ViewGroup) stage.getChildAt(1)).getChildAt(0).getContentDescription());
                     assertEquals(w, surface.getWidth());
                     assertEquals(h, surface.getHeight());
                     ViewGroup header = (ViewGroup) stage.getChildAt(1);
