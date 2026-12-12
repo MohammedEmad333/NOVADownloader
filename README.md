@@ -969,3 +969,9 @@ Shared view styles live in `Ui.java`, navigation in `NovaNavigation.java`
 and native dialog and launch colors in `res/values/styles.xml`. Keep the
 launcher and native theme aligned with the shared palette. Validate English
 and Arabic layouts using the [device checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md).
+
+Empty Transfers offers **Explore media**. When a filter hides every row,
+**Show all downloads** resets the filter and preserves the sort order.
+**Clear finished entries** appears only in the unfiltered queue with completed,
+failed or cancelled records. It clears those records from Transfers and Library
+while leaving the media files on the device.

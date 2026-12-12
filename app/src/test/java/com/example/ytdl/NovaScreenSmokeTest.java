@@ -136,4 +136,26 @@ public final class NovaScreenSmokeTest {
         }
         controller.pause().stop().destroy();
     }
+
+    @Test public void emptyTransfersHasInsetCardAndNoClearHistoryAction() {
+        var controller = Robolectric.buildActivity(MainActivity.class,
+                NovaNavigation.mainIntent(org.robolectric.RuntimeEnvironment.getApplication(),
+                        NovaNavigation.TRANSFERS)).create().start().resume();
+        MainActivity activity = controller.get();
+        java.util.List<ListView> lists = new java.util.ArrayList<>();
+        collectLists(activity.findViewById(android.R.id.content), lists);
+        ListView queue = lists.get(1);
+        android.widget.ListAdapter adapter = queue.getAdapter();
+        View footer = adapter.getView(adapter.getCount() - 1, null, queue);
+        assertEquals(View.GONE, footer.getVisibility());
+        ViewGroup row = (ViewGroup) adapter.getView(queue.getHeaderViewsCount(), null, queue);
+        assertTrue(hasText(row, "No downloads yet"));
+        assertEquals(Ui.dp(activity, 18), row.getPaddingLeft());
+        assertEquals(row.getPaddingLeft(), row.getPaddingRight());
+        ViewGroup card = (ViewGroup) row.getChildAt(0);
+        card.getChildAt(card.getChildCount() - 1).performClick();
+        assertEquals(View.GONE, queue.getVisibility());
+        assertEquals(View.VISIBLE, lists.get(0).getVisibility());
+        controller.pause().stop().destroy();
+    }
 }

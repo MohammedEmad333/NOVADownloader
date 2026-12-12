@@ -634,6 +634,7 @@ public final class HistoryActivity extends Activity {
             if (!possibleDuplicates.isEmpty()) counts += tr(" · " + possibleDuplicates.size()
                     + " possible copies", " · " + possibleDuplicates.size() + " نسخ محتملة");
             if (missing + denied > 0) counts += "\n" + tr(alertsEn, alertsAr);
+            summary.setVisibility(catalog.tasks.isEmpty() ? View.GONE : View.VISIBLE);
             summary.setText(counts);
         }
         if (adapter != null) adapter.notifyDataSetChanged();

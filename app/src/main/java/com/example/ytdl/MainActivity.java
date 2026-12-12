@@ -104,6 +104,9 @@ public class MainActivity extends Activity {
     private Spinner queueFilterSpinner;
     private Spinner queueSortSpinner;
     private TextView queueSummary;
+    private LinearLayout queueFooter, queueFilters;
+    private Button filtersToggle;
+    private boolean noFilterMatches;
     private LinearLayout queueActions, queueUtilities;
     private Button pauseAll, resumeAll, cancelAll, pauseAfterCurrent, retryFailed;
     private ArrayAdapter<String> audioAdapter;
@@ -641,12 +644,13 @@ public class MainActivity extends Activity {
                 DownloadService.setWifiOnly(this, checked));
         root.addView(wifiOnly, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
 
-        final Button filtersToggle = Ui.button(this,
+        filtersToggle = Ui.button(this,
                 tr("Filter & sort  +", "تصفية وترتيب  +"), false);
         filtersToggle.setTextColor(Ui.MUTED);
         root.addView(filtersToggle, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
 
         final LinearLayout filters = new LinearLayout(this);
+        queueFilters = filters;
         filters.setOrientation(LinearLayout.VERTICAL);
         filters.setPadding(Ui.dp(this, 12), Ui.dp(this, 9),
                 Ui.dp(this, 12), Ui.dp(this, 9));
@@ -756,24 +760,28 @@ public class MainActivity extends Activity {
         clear.setTextColor(Ui.MUTED);
         clear.setOnClickListener(v -> {
             new android.app.AlertDialog.Builder(this)
-                    .setTitle("Clear completed history?")
-                    .setMessage("Downloaded media files will not be deleted.")
-                    .setPositiveButton("Clear history", (dialog, which) -> {
+                    .setTitle(tr("Clear all finished entries?", "مسح جميع السجلات المنتهية؟"))
+                    .setMessage(tr("This removes saved, failed and cancelled entries from Transfers and Library, including hidden entries. Files stay on your device.",
+                            "سيتم مسح السجلات المحفوظة والفاشلة والملغاة من التنزيلات والمكتبة، بما فيها المخفية. ستبقى الملفات على جهازك."))
+                    .setPositiveButton(tr("Clear history", "مسح السجل"), (dialog, which) -> {
                         DownloadService.clearFinished(this);
                         refreshQueue();
                     })
-                    .setNegativeButton("Keep history", null)
+                    .setNegativeButton(tr("Keep history", "الاحتفاظ بالسجل"), null)
                     .show();
         });
         // Headers, queue rows and the clear-history footer now scroll together,
         // keeping every control reachable on phones with limited vertical space.
         list.addHeaderView(root, null, false);
         final LinearLayout footer = new LinearLayout(this);
+        queueFooter = footer;
+        footer.setVisibility(View.GONE);
         footer.setPadding(Ui.dp(this, 18), Ui.dp(this, 3),
                 Ui.dp(this, 18), Ui.dp(this, 12));
         footer.addView(clear, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
         list.addFooterView(footer, null, false);
         list.setAdapter(queueAdapter);
+        refreshQueue();
         return list;
     }
 
@@ -1695,12 +1703,30 @@ public class MainActivity extends Activity {
         @Override public long getItemId(final int p) { return p; }
         @Override public View getView(final int position, final View convertView, final ViewGroup parent) {
             if (queueSnapshot.isEmpty()) {
-                final LinearLayout empty = Ui.section(MainActivity.this, "ALL CLEAR",
-                        "No downloads yet", "Find something you love in Explore, then save it here.");
-                empty.setPadding(Ui.dp(MainActivity.this, 17), Ui.dp(MainActivity.this, 25),
-                        Ui.dp(MainActivity.this, 17), Ui.dp(MainActivity.this, 25));
+                final boolean filtered = noFilterMatches;
+                final LinearLayout empty = Ui.section(MainActivity.this,
+                        filtered ? tr("Filters", "الفلاتر") : tr("Transfers", "التنزيلات"),
+                        filtered ? tr("No matching downloads", "لا توجد تنزيلات مطابقة")
+                                : tr("No downloads yet", "لا توجد تنزيلات بعد"), null);
+                int edge = Ui.dp(MainActivity.this, 18);
+                empty.setPadding(edge, edge, edge, edge);
                 empty.setBackground(Ui.box(MainActivity.this, Ui.SURFACE, Ui.LINE, 20));
-                return empty;
+                Button next = Ui.button(MainActivity.this, filtered
+                        ? tr("Show all downloads", "عرض كل التنزيلات")
+                        : tr("Explore media", "استكشف الوسائط"), true);
+                next.setOnClickListener(v -> {
+                    if (filtered) {
+                        queueFilterSpinner.setSelection(0);
+                        refreshQueue();
+                    } else selectTab(true);
+                });
+                LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(-1, -2);
+                button.topMargin = Ui.dp(MainActivity.this, 14);
+                empty.addView(next, button);
+                LinearLayout wrap = new LinearLayout(MainActivity.this);
+                wrap.setPadding(edge, Ui.dp(MainActivity.this, 8), edge, 0);
+                wrap.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+                return wrap;
             }
             final DownloadService.Task task = queueSnapshot.get(position);
             final LinearLayout card = new LinearLayout(MainActivity.this);
@@ -1970,6 +1996,18 @@ public class MainActivity extends Activity {
         }
 
         queueSnapshot = visible;
+        noFilterMatches = !all.isEmpty() && visible.isEmpty();
+        if (queueFooter != null) {
+            // Clearing is global. Never offer it while a filter hides other entries.
+            queueFooter.setVisibility(all.size() > remaining && filter == 0 ? View.VISIBLE : View.GONE);
+            queueSummary.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+            if (all.isEmpty() && filter > 0) queueFilterSpinner.setSelection(0);
+            filtersToggle.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+            if (all.isEmpty() && queueFilters.getVisibility() == View.VISIBLE) {
+                queueFilters.setVisibility(View.GONE);
+                filtersToggle.setText(tr("Filter & sort  +", "تصفية وترتيب  +"));
+            }
+        }
         if (queueTabLabel != null) {
             final String title = tr("Transfers", "التنزيلات");
             queueTabLabel.setText(remaining > 0 ? title + " · " + remaining : title);
