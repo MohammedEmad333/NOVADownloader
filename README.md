@@ -492,7 +492,7 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
 ## NOVA 1.7: offline library playback and favorites
 
 - **Library > Play** opens saved videos inside NOVA using Android's built-in
-  `VideoView` and `MediaController`. Tap the video for play/pause, timeline
+  `VideoView` and overlay controls. Tap the video for play/pause, timeline
   scrubbing and seeking; playback is local, with no remote-stream requests.
 - Only previously completed, recognized MediaStore video items can be opened
   internally. The player activity is not exported and accepts a library task ID,

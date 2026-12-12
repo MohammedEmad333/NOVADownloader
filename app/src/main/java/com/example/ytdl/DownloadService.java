@@ -1760,7 +1760,7 @@ public class DownloadService extends Service {
      * re-encoding — the bytes are lifted straight across, so a 1080p merge takes a second
      * or two and loses nothing. This is why ffmpeg isn't needed.
      */
-    private static void mux(final File videoFile, final File audioFile, final File output,
+    static void mux(final File videoFile, final File audioFile, final File output,
                             final Net.Control control) throws IOException {
         control.checkpoint();
 
