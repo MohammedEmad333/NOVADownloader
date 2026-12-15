@@ -78,7 +78,8 @@ final class PublicVideoLinks {
 
     /** Recognize hosts handled by the existing source-specific extractors first. */
     static boolean isGenericLink(String input) {
-        if (!isWebUrl(input) || Spotify.isSpotifyUrl(input) || TwitterVideo.isPostUrl(input)) {
+        if (!isWebUrl(input) || Spotify.isSpotifyUrl(input) || TwitterVideo.isPostUrl(input)
+                || Pornhub.owns(input)) {
             return false;
         }
         for (org.schabi.newpipe.extractor.StreamingService service
