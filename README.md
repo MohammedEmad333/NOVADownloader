@@ -277,8 +277,10 @@ Experimental Pornhub support accepts individual public viewkey and embed links.
 The page request sends only the age_verified=1 cookie. No account, premium,
 private or password-protected access is supported. NOVA reads up to 768 KiB
 of HTML and offers direct MP4 qualities or, if absent, public HLS VOD.
-The queue stores the canonical page and height and refreshes links before
-transfer and resume. Missing metadata, indirect quality APIs and restrictions
+The queue stores the canonical page, height and format and refreshes links
+before transfer and resume. A missing selection fails instead of switching
+formats. MP4 redirects stay on provider or CDN hosts and require an MP4
+or binary response type. Missing metadata, indirect quality APIs and restrictions
 may prevent playback or download. Verify preview, pause, restart, resume and
 HLS output on a device with authorized public media before release.
 

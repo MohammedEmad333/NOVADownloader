@@ -35,6 +35,29 @@ final class Pornhub {
             host -> "www.pornhub.com".equalsIgnoreCase(host))
             .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
 
+    static final OkHttpClient VIDEO_HTTP = PublicUrls.client(true, Pornhub::mediaHost)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .addNetworkInterceptor(chain -> {
+                Response response = chain.proceed(chain.request());
+                if (response.isSuccessful() && !mediaType(response.header("Content-Type"))) {
+                    response.close();
+                    throw new IOException("Expected a Pornhub MP4 response");
+                }
+                return response;
+            }).build();
+
+    static boolean mediaHost(String host) {
+        return site(host) || (host != null && host.toLowerCase(Locale.ROOT).endsWith(".phncdn.com"));
+    }
+
+    static boolean mediaType(String header) {
+        if (header == null) return false;
+        String mime = header.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        return mime.equals("video/mp4") || mime.equals("application/mp4")
+                || mime.equals("application/octet-stream");
+    }
+
     private Pornhub() {}
 
     static boolean site(String host) {
@@ -102,7 +125,11 @@ final class Pornhub {
         }
 
         String queueUrl(String page) {
-            return page + "&nova_quality=h" + height;
+            return page + "&nova_quality=h" + height + "&nova_format=" + format();
+        }
+
+        private String format() {
+            return progressive ? "mp4" : "hls";
         }
     }
 
@@ -118,9 +145,12 @@ final class Pornhub {
 
         Quality select(String input) throws IOException {
             if (!pageUrl.equals(pageUrlFor(input))) throw new IOException("Pornhub video mismatch");
-            String token = parameter(URI.create(input.trim()), "nova_quality");
+            URI uri = URI.create(input.trim());
+            String token = parameter(uri, "nova_quality");
+            String format = parameter(uri, "nova_format");
             for (Quality q : qualities) {
-                if (token == null || token.equals("h" + q.height)) return q;
+                if ((token == null || token.equals("h" + q.height))
+                        && (format == null || format.equals(q.format()))) return q;
             }
             throw new IOException("Selected Pornhub quality is unavailable");
         }
@@ -163,8 +193,7 @@ final class Pornhub {
                 continue;
             }
             URI uri = URI.create(url);
-            String host = uri.getHost().toLowerCase(Locale.ROOT);
-            if (!site(host) && !host.endsWith(".phncdn.com")) continue;
+            if (!mediaHost(uri.getHost())) continue;
             String path = uri.getPath().toLowerCase(Locale.ROOT);
             boolean progressive = path.endsWith(".mp4");
             if (!progressive && !path.endsWith(".m3u8")) continue;

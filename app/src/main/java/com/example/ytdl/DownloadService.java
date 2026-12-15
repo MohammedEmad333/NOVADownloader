@@ -1432,7 +1432,8 @@ public class DownloadService extends Service {
             }
             report(task, done, total);
         }, control, TwitterVideo.isPostUrl(task.pageUrl)
-                ? TwitterVideo.VIDEO_HTTP : Net.HTTP);
+                ? TwitterVideo.VIDEO_HTTP
+                : Pornhub.isPornhubUrl(task.pageUrl) ? Pornhub.VIDEO_HTTP : Net.HTTP);
 
         if (task.spec.kind == Kind.MP3) {
             control.checkpoint();

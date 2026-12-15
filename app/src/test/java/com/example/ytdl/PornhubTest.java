@@ -44,6 +44,29 @@ public class PornhubTest {
         assertThrows(IOException.class, () -> video.select(PAGE + "&nova_quality=h480"));
     }
 
+    @Test public void resumeRejectsFormatChangesAtSameHeight() throws Exception {
+        String data = START + "{\"quality\":720,\"videoUrl\":\"https://a.phncdn.com/a.mp4\"}]";
+        Pornhub.Video mp4 = Pornhub.parse(PAGE, data);
+        Pornhub.Video hls = Pornhub.parse(PAGE, data.replace(".mp4", ".m3u8"));
+        String queued = mp4.select(PAGE).queueUrl(PAGE);
+        assertThrows(IOException.class, () -> hls.select(queued));
+        assertThrows(IOException.class, () -> mp4.select(hls.select(PAGE).queueUrl(PAGE)));
+        assertThrows(IOException.class, () -> mp4.select(queued + "&nova_format=hls"));
+        assertTrue(mp4.select(queued).progressive);
+    }
+
+    @Test public void progressiveTransferRestrictsHostsAndResponseTypes() {
+        assertTrue(Pornhub.mediaHost("video.phncdn.com"));
+        assertTrue(Pornhub.mediaHost("www.pornhub.com"));
+        assertFalse(Pornhub.mediaHost("phncdn.com.example.org"));
+        assertFalse(Pornhub.mediaHost("fakepornhub.com"));
+        assertTrue(Pornhub.mediaType("Video/MP4; codecs=avc1"));
+        assertTrue(Pornhub.mediaType("application/octet-stream"));
+        assertFalse(Pornhub.mediaType("text/html; charset=utf-8"));
+        assertFalse(Pornhub.mediaType("application/json"));
+        assertFalse(Pornhub.mediaType(null));
+    }
+
     @Test public void acceptsOnlyAllowedMediaAndFallsBackToHls() throws Exception {
         Pornhub.Video video = Pornhub.parse(PAGE, START
                 + "{\"videoUrl\":\"https://a.phncdn.com.evil/a.mp4\"},"
