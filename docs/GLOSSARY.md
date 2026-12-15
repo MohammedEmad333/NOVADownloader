@@ -28,3 +28,4 @@
 | SSRF | Server-side request forgery. The same destination-validation concern applies when this client is induced to request unintended local or private destinations. |
 | Storage reserve | Free-space margin NOVA preserves on the volume it writes to. MediaStore publication holds 32 MiB in addition to the remaining output bytes. |
 | URL validation | Checks scheme, authority, credentials, port, destination and provider rules before requesting remote data. |
+| Viewkey | Identifier for one public Pornhub video. NOVA combines its canonical page with a media format and height selection (h0 for unspecified height) to refresh temporary stream links. |

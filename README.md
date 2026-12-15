@@ -273,6 +273,17 @@ These milestones are **planned**, not implemented or production approved.
 
 NOVA is a redesigned, native Android media downloader built with Java and NewPipeExtractor.
 
+Experimental Pornhub support accepts individual public viewkey and embed links.
+The page request sends only the age_verified=1 cookie. No account, premium,
+private or password-protected access is supported. NOVA reads up to 768 KiB
+of HTML and offers direct MP4 qualities or, if absent, public HLS VOD.
+The queue stores the canonical page, height and format and refreshes links
+before transfer and resume. A missing selection fails instead of switching
+formats. MP4 redirects stay on provider or CDN hosts and require an MP4
+or binary response type. Missing metadata, indirect quality APIs and restrictions
+may prevent playback or download. Verify preview, pause, restart, resume and
+HLS output on a device with authorized public media before release.
+
 Supported input includes YouTube, SoundCloud, and public Spotify links. Spotify support
 uses public track/album/playlist metadata to find a matching YouTube source; it does **not**
 extract or bypass Spotify audio streams.

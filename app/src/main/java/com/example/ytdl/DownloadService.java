@@ -313,7 +313,7 @@ public class DownloadService extends Service {
             o.put("spec", spec.toJson());
             // Kept even though they may be stale: if they still work, a restored task saves
             // a request; if they don't, the 403 path re-derives them anyway.
-            o.putOpt("videoUrl", videoUrl);
+            if (!Pornhub.isPornhubUrl(pageUrl)) o.putOpt("videoUrl", videoUrl);
             o.putOpt("audioUrl", audioUrl);
             o.put("extension", extension);
             o.put("mimeType", mimeType);
@@ -1171,7 +1171,7 @@ public class DownloadService extends Service {
             if (cached == null || !cached.matches(cached.source.file(this, task))) {
                 task.completedOutput = null;
                 // Playlist items arrive with nothing but a page URL and an intention.
-                if (task.videoUrl == null) resolve(task);
+                if (task.videoUrl == null || Pornhub.isPornhubUrl(task.pageUrl)) resolve(task);
                 try {
                     transfer(task, control);
                 } catch (IOException failure) {
@@ -1312,6 +1312,15 @@ public class DownloadService extends Service {
             return;
         }
 
+        if (Pornhub.isPornhubUrl(task.pageUrl)) {
+            final Pornhub.Video video = Pornhub.fetch(task.pageUrl);
+            final Pornhub.Quality selected = video.select(task.pageUrl);
+            task.title = video.title;
+            task.preResolve(selected.url, null, selected.progressive ? "mp4" : "m3u8",
+                    selected.progressive ? "video/mp4" : "application/vnd.apple.mpegurl");
+            return;
+        }
+
         if (TwitterVideo.isPostUrl(task.pageUrl)) {
             final TwitterVideo.Post post = TwitterVideo.fetch(task.pageUrl);
             final int index = TwitterVideo.selectedIndex(task.pageUrl);
@@ -1423,7 +1432,8 @@ public class DownloadService extends Service {
             }
             report(task, done, total);
         }, control, TwitterVideo.isPostUrl(task.pageUrl)
-                ? TwitterVideo.VIDEO_HTTP : Net.HTTP);
+                ? TwitterVideo.VIDEO_HTTP
+                : Pornhub.isPornhubUrl(task.pageUrl) ? Pornhub.VIDEO_HTTP : Net.HTTP);
 
         if (task.spec.kind == Kind.MP3) {
             control.checkpoint();
