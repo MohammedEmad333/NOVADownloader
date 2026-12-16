@@ -14,6 +14,7 @@
 | Foreground service | Android service that performs user-visible work with a notification and platform lifecycle rules. |
 | fMP4 | Fragmented MP4. An initialization section describes the tracks used by the media fragments. |
 | HEAD | HTTP method for checking response headers without downloading a media body. A successful HEAD does not guarantee a complete download. |
+| HLS conversion checkpoint | Queue digest of a completed local playlist and ordered segment lengths, checked before retrying MP4 assembly. |
 | HLS | HTTP Live Streaming. NOVA accepts limited forms of completed, unencrypted video-on-demand playlists. |
 | Instrumentation test | A test running against an installed Android app on an emulator or device. |
 | Manifest | An HLS playlist that lists variants or segments. In Android context, the application manifest declares app components, permissions and policy. |

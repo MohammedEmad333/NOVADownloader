@@ -11,8 +11,8 @@ android {
         applicationId 'com.example.ytdl'
         minSdk 29
         targetSdk 36
-        versionCode 47
-        versionName '2.7.10'
+        versionCode 48
+        versionName '2.7.11'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -37,9 +37,11 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.work:work-runtime:2.12.0'
 
-    // Maintained FFmpegKit fork. Used only for real MP3 encoding + ID3 metadata/cover art.
+    // FFmpegKit handles HLS conversion and audio export.
     // Same com.arthenica.ffmpegkit API as the retired upstream package.
     implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7'
+    // The wrapper references Exceptions but its POM omits the runtime dependency.
+    implementation 'com.arthenica:smart-exception-java:0.2.1'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
 
