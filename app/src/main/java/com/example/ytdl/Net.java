@@ -481,7 +481,7 @@ public final class Net {
                     || message.startsWith("not enough storage space"));
     }
 
-    private static boolean isTransientHttp(final int code) {
+    static boolean isTransientHttp(final int code) {
         return code == 408 || code == 425 || code == 429 || code == 500 || code == 502
                 || code == 503 || code == 504;
     }
@@ -511,7 +511,7 @@ public final class Net {
         retryDelay(control, attempt, -1);
     }
 
-    private static void retryDelay(final Control control, final int attempt,
+    static void retryDelay(final Control control, final int attempt,
                                    final long retryAfterMs) throws IOException {
         final long exponentialMs = 500L * (1L << Math.min(attempt - 1, 2));
         final long delayMs = Math.max(exponentialMs, Math.max(0, retryAfterMs));

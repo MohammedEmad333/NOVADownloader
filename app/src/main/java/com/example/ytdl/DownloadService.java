@@ -285,6 +285,29 @@ public class DownloadService extends Service {
 
         public volatile State state = State.QUEUED;
         public volatile long done;
+        volatile String hlsCheckpoint;
+        volatile int hlsCompleted, hlsCount;
+        volatile long hlsActivity;
+        long hlsNotifyAt;
+
+        void recordHls(long bytes, long network, int complete, int count, long now) {
+            if (bytes != done || complete != hlsCompleted || count != hlsCount) hlsActivity = now;
+            done = bytes;
+            hlsCount = count;
+            hlsCompleted = complete;
+            if (rateAt == 0 || now - rateAt >= 1000) {
+                if (rateAt != 0) bytesPerSecond = Math.max(0, network - rateBytes) * 1000 / (now - rateAt);
+                rateAt = now;
+                rateBytes = network;
+            }
+        }
+
+        String hlsStatus(long now) {
+            String detail = hlsCount == 0 ? "Loading playlist" :
+                    percent() + "% · " + hlsCompleted + "/" + hlsCount + " segments · " + Ui.bytes(done);
+            if (now - hlsActivity >= 15000) return detail + " · Waiting for data";
+            return bytesPerSecond > 0 ? detail + " · " + Ui.bytes(bytesPerSecond) + "/s" : detail;
+        }
         public volatile long total = -1;
         public volatile long bytesPerSecond;
         public volatile String error;
@@ -313,7 +336,7 @@ public class DownloadService extends Service {
             o.put("spec", spec.toJson());
             // Kept even though they may be stale: if they still work, a restored task saves
             // a request; if they don't, the 403 path re-derives them anyway.
-            o.putOpt("videoUrl", videoUrl);
+            if (!Pornhub.isPornhubUrl(pageUrl)) o.putOpt("videoUrl", videoUrl);
             o.putOpt("audioUrl", audioUrl);
             o.put("extension", extension);
             o.put("mimeType", mimeType);
@@ -325,6 +348,9 @@ public class DownloadService extends Service {
             final CompletedOutput completed = completedOutput;
             if (completed != null) o.put("completedOutput", completed.toJson());
             o.put("state", state.name());
+            o.putOpt("hlsCheckpoint", hlsCheckpoint);
+            o.put("hlsCompleted", hlsCompleted);
+            o.put("hlsCount", hlsCount);
             o.put("done", done);
             o.put("total", total);
             o.putOpt("error", error);
@@ -344,6 +370,9 @@ public class DownloadService extends Service {
             t.expectedVideoBytes = o.optLong("expectedVideoBytes", -1);
             t.expectedAudioBytes = o.optLong("expectedAudioBytes", -1);
             t.completedOutput = CompletedOutput.fromJson(o.optJSONObject("completedOutput"));
+            t.hlsCheckpoint = o.optString("hlsCheckpoint", null);
+            t.hlsCompleted = o.optInt("hlsCompleted", 0);
+            t.hlsCount = o.optInt("hlsCount", 0);
             t.done = o.optLong("done", 0);
             t.total = o.optLong("total", -1);
             t.error = o.isNull("error") ? null : o.getString("error");
@@ -377,6 +406,8 @@ public class DownloadService extends Service {
         }
 
         public int percent() {
+            int count = hlsCount;
+            if (total <= 0 && count > 0) return Math.min(100, hlsCompleted * 100 / count);
             if (total <= 0) {
                 return 0;
             }
@@ -1170,17 +1201,22 @@ public class DownloadService extends Service {
             final CompletedOutput cached = task.completedOutput;
             if (cached == null || !cached.matches(cached.source.file(this, task))) {
                 task.completedOutput = null;
-                // Playlist items arrive with nothing but a page URL and an intention.
-                if (task.videoUrl == null) resolve(task);
-                try {
-                    transfer(task, control);
-                } catch (IOException failure) {
-                    // Re-resolve expired URLs only while transferring.
-                    if (!Net.isStale(failure) || task.cancelled || task.pauseRequested) {
-                        throw failure;
+                if (PublicHls.ready(this, task.id, task.hlsCheckpoint)) {
+                    finishPublicHls(task, control);
+                } else {
+                    task.hlsCheckpoint = null;
+                    // Playlist items arrive with nothing but a page URL and an intention.
+                    if (task.videoUrl == null || Pornhub.isPornhubUrl(task.pageUrl)) resolve(task);
+                    try {
+                        transfer(task, control);
+                    } catch (IOException failure) {
+                        // Re-resolve expired URLs only while transferring.
+                        if (!Net.isStale(failure) || task.cancelled || task.pauseRequested) {
+                            throw failure;
+                        }
+                        resolve(task);
+                        transfer(task, control);
                     }
-                    resolve(task);
-                    transfer(task, control);
                 }
             }
 
@@ -1207,6 +1243,9 @@ public class DownloadService extends Service {
         } catch (final Net.NetworkBlocked e) {
             task.state = State.QUEUED;
             task.error = null;
+        } catch (ConversionInterrupted failure) {
+            task.state = task.cancelled ? State.CANCELLED : State.PAUSED;
+            task.error = task.cancelled ? null : "MP4 conversion stopped. Check free space and resume to retry conversion.";
         } catch (final Net.Paused e) {
             task.state = State.PAUSED;
             task.error = timeoutRequested
@@ -1309,6 +1348,15 @@ public class DownloadService extends Service {
             final PublicVideoLinks.Video video = page.videos.get(task.spec.height);
             task.title = Streams.sanitize(page.title);
             task.preResolve(video.url, null, video.extension, video.mime);
+            return;
+        }
+
+        if (Pornhub.isPornhubUrl(task.pageUrl)) {
+            final Pornhub.Video video = Pornhub.fetch(task.pageUrl);
+            final Pornhub.Quality selected = video.select(task.pageUrl);
+            task.title = video.title;
+            task.preResolve(selected.url, null, selected.progressive ? "mp4" : "m3u8",
+                    selected.progressive ? "video/mp4" : "application/vnd.apple.mpegurl");
             return;
         }
 
@@ -1423,7 +1471,8 @@ public class DownloadService extends Service {
             }
             report(task, done, total);
         }, control, TwitterVideo.isPostUrl(task.pageUrl)
-                ? TwitterVideo.VIDEO_HTTP : Net.HTTP);
+                ? TwitterVideo.VIDEO_HTTP
+                : Pornhub.isPornhubUrl(task.pageUrl) ? Pornhub.VIDEO_HTTP : Net.HTTP);
 
         if (task.spec.kind == Kind.MP3) {
             control.checkpoint();
@@ -1456,12 +1505,36 @@ public class DownloadService extends Service {
 
     private void transferPublicHls(final Task task, final Net.Control control) throws Exception {
         stage(task, State.VIDEO);
-        final File manifest = PublicHls.download(this, task.id, task.videoUrl,
-                (done, total) -> report(task, done, total), control);
+        task.hlsActivity = SystemClock.elapsedRealtime();
+        final File manifest = PublicHls.downloadChecked(this, task.id, task.videoUrl,
+                (bytes, network, complete, count) -> {
+                    long now = SystemClock.elapsedRealtime();
+                    task.recordHls(bytes, network, complete, count, now);
+                    if (now - task.hlsNotifyAt >= 1000 || complete == count) {
+                        task.hlsNotifyAt = now;
+                        update(task);
+                    }
+                }, control, Pornhub.isPornhubUrl(task.pageUrl));
         control.checkpoint();
+        task.hlsCheckpoint = PublicHls.checkpoint(manifest);
+        if (task.hlsCheckpoint == null) throw new IOException("Incomplete local HLS playlist");
+        finishPublicHls(task, control);
+    }
+
+    private static final class ConversionInterrupted extends IOException {}
+
+    private void finishPublicHls(Task task, Net.Control control) throws Exception {
         task.state = State.MERGING;
+        save(this);
         update(task);
-        PublicHls.remux(this, task.id, manifest, control);
+        control.checkpoint();
+        try {
+            HlsRemuxService.convert(this, task.id);
+        } catch (IOException | RuntimeException failure) {
+            control.checkpoint();
+            throw new ConversionInterrupted();
+        }
+        control.checkpoint();
         task.extension = "mp4";
         task.mimeType = "video/mp4";
         preparePublication(task, PublicationSource.PUBLIC_HLS);
@@ -1516,6 +1589,8 @@ public class DownloadService extends Service {
         task.done = 0;
         task.total = -1;
         task.bytesPerSecond = 0;
+        task.hlsCount = task.hlsCompleted = 0;
+        task.hlsActivity = task.hlsNotifyAt = 0;
         task.rateAt = 0;
         task.rateBytes = 0;
         update(task);
@@ -1557,6 +1632,7 @@ public class DownloadService extends Service {
         subtitleTemp(c, t).delete();
         coverTemp(c, t).delete();
         TwitterHls.removeDirectory(c, t.id);
+        t.hlsCheckpoint = null;
         PublicHls.removeDirectory(c, t.id);
     }
 
@@ -1671,7 +1747,9 @@ public class DownloadService extends Service {
         }
 
         final StringBuilder text = new StringBuilder(task.state.label);
-        if (task.state.transferring() && task.total > 0) {
+        if (task.state == State.VIDEO && task.hlsActivity > 0) {
+            text.append(" · ").append(task.hlsStatus(SystemClock.elapsedRealtime()));
+        } else if (task.state.transferring() && task.total > 0) {
             text.append(' ').append(Ui.bytes(task.done))
                     .append(" / ").append(Ui.bytes(task.total));
             if (task.bytesPerSecond > 0) {

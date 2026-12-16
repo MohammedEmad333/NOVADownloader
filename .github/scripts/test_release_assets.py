@@ -1,4 +1,7 @@
 import hashlib
+import json
+import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,6 +21,47 @@ CREATED = {
     "id": CREATED_ID, "tag_name": TAG, "draft": True, "prerelease": True,
     "target_commitish": SHA, "assets": [],
 }
+
+
+class DraftVisibilityTest(unittest.TestCase):
+    def run_gate(self, records):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            count = Path(tmp) / "calls"
+            gh = Path(tmp) / "gh"
+            gh.write_text("""#!/usr/bin/env bash
+set -eu
+case "$*" in
+  */tags[?]*) echo "$TAGS" ;;
+  */releases[?]*)
+    echo read >> "$COUNT"
+    sed -n "$(wc -l < "$COUNT")p" "$PAGES" ;;
+  *git/ref/heads/main*) echo "$GITHUB_SHA" ;;
+  *) exit 2 ;;
+esac
+""")
+            gh.chmod(0o755)
+            sleep = Path(tmp) / "sleep"
+            sleep.write_text("#!/bin/sh\nexit 0\n")
+            sleep.chmod(0o755)
+            pages = Path(tmp) / "pages"
+            pages.write_text("".join(json.dumps([[LEGACY, *row]]) + "\n" for row in records))
+            env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
+                       GITHUB_SHA=SHA, GITHUB_REPOSITORY="test/repo", COUNT=str(count),
+                       PAGES=str(pages), TAGS=json.dumps([[TAG_RECORD]]))
+            result = subprocess.run(
+                ["bash", ".github/scripts/check_release_slot.sh", "post-creation", TAG, str(CREATED_ID)],
+                cwd=root, env=env, capture_output=True, text=True)
+            return result.returncode, len(count.read_text().splitlines())
+
+    def test_delayed_visibility(self):
+        self.assertEqual(self.run_gate([[], [], [CREATED]]), (0, 3))
+
+    def test_timeout(self):
+        self.assertEqual(self.run_gate([[]] * 6), (1, 6))
+
+    def test_wrong_id_fails_immediately(self):
+        self.assertEqual(self.run_gate([[dict(CREATED, id=99)], [CREATED]]), (1, 1))
 
 
 class PreCreationTest(unittest.TestCase):

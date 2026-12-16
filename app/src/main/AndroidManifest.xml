@@ -103,5 +103,9 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <service
+            android:name=".HlsRemuxService"
+            android:exported="false"
+            android:process=":hls_remux" />
     </application>
 </manifest>

@@ -10,6 +10,6 @@ public final class DownloaderApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        Net.ensureExtractor();
+        if (!getProcessName().endsWith(":hls_remux")) Net.ensureExtractor();
     }
 }

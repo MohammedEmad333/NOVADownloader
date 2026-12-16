@@ -71,9 +71,12 @@ public final class VideoPageSupportTest {
 
         final String ranged = "#EXTM3U\n#EXT-X-BYTERANGE:100@0\n"
                 + "#EXTINF:5,\nseg.ts\n#EXT-X-ENDLIST\n";
+        final PublicHls.Span span = PublicHls.parseMedia(url, ranged).segments.get(0).span;
+        assertEquals(0L, span.start);
+        assertEquals(99L, span.end);
         try {
-            PublicHls.parseMedia(url, ranged);
-            fail("Byte-range HLS must be rejected");
+            PublicHls.parseMedia(url, ranged.replace("100@0", "100"));
+            fail("Byte range without a previous offset must be rejected");
         } catch (java.io.IOException expected) { }
     }
 
