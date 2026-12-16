@@ -1466,8 +1466,8 @@ public class DownloadService extends Service {
 
     private void transferPublicHls(final Task task, final Net.Control control) throws Exception {
         stage(task, State.VIDEO);
-        final File manifest = PublicHls.download(this, task.id, task.videoUrl,
-                (done, total) -> report(task, done, total), control);
+        final File manifest = PublicHls.downloadChecked(this, task.id, task.videoUrl,
+                (done, total) -> report(task, done, total), control, Pornhub.isPornhubUrl(task.pageUrl));
         control.checkpoint();
         task.state = State.MERGING;
         update(task);
