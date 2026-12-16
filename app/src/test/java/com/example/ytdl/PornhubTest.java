@@ -104,4 +104,61 @@ public class PornhubTest {
         assertThrows(IOException.class, () -> Pornhub.parse(PAGE, START + LIST + "]", null,
                 (url, page) -> "[" + LIST + ",{\"videoUrl\":\"https://evil.example/v.mp4\"}]"));
     }
+
+    private static final String UNLABELED =
+            "{\"videoUrl\":\"//www.pornhub.com/video/get_media?s=one\"}";
+    private static final String DIRECT =
+            "{\"quality\":\"720P\",\"videoUrl\":\"//a.phncdn.com/high.mp4\"}";
+
+    @Test public void resolvesUnlabeledListBeforeChoosingInlineVideo() throws Exception {
+        String html = START + UNLABELED + "," + DIRECT.replace("720P", "480P") + "," + HLS + "]";
+        Pornhub.Video video = Pornhub.parse(PAGE, html, null, (url, page) -> {
+            assertEquals("https://www.pornhub.com/video/get_media?s=one", url);
+            return "[" + DIRECT + "]";
+        }, url -> {
+            assertEquals("https://a.phncdn.com/high.mp4", url);
+            return true;
+        });
+        assertEquals(720, video.select(PAGE).height);
+        assertTrue(video.select(PAGE).progressive);
+        assertEquals(2, video.qualities.size());
+    }
+
+    @Test public void failedProbeFallsBackOnlyDuringDiscovery() throws Exception {
+        String html = START + DIRECT + "," + HLS + "]";
+        assertFalse(Pornhub.parse(PAGE, html, null, null, url -> false).select(PAGE).progressive);
+        assertFalse(Pornhub.parse(PAGE, html, null, null, url -> {
+            throw new java.net.SocketTimeoutException();
+        }).select(PAGE).progressive);
+        Pornhub.Probe never = url -> { throw new AssertionError("Unexpected HEAD"); };
+        assertTrue(Pornhub.parse(PAGE, html, "mp4", null, never).select(PAGE).progressive);
+        assertFalse(Pornhub.parse(PAGE, html, "hls", null, never).select(PAGE).progressive);
+        assertTrue(Pornhub.parse(PAGE, START + DIRECT + "]", null, null, never)
+                .select(PAGE).progressive);
+    }
+
+    @Test public void invalidListKeepsInlineMediaAndForeignListsAreIgnored() throws Exception {
+        assertTrue(Pornhub.parse(PAGE, START + UNLABELED + "," + DIRECT + "]", null,
+                (url, page) -> "invalid").select(PAGE).progressive);
+        assertThrows(IOException.class, () -> Pornhub.parse(PAGE,
+                START + UNLABELED.replace("www.pornhub.com", "fake.example") + "]",
+                null, (url, page) -> { throw new AssertionError("Unexpected list"); }));
+    }
+
+    @Test public void headChecksMediaAndAllowsServersWithoutHead() throws Exception {
+        for (int code : new int[]{200, 204, 403, 405, 501, 502}) {
+            for (String type : new String[]{"video/mp4", "text/html"}) {
+                okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+                        .addInterceptor(chain -> {
+                            assertEquals("HEAD", chain.request().method());
+                            return new okhttp3.Response.Builder().request(chain.request())
+                                    .protocol(okhttp3.Protocol.HTTP_1_1).code(code).message("test")
+                                    .header("Content-Type", type)
+                                    .body(okhttp3.ResponseBody.create(null, new byte[0])).build();
+                        }).build();
+                assertEquals(code == 405 || code == 501 || (code == 200 && type.equals("video/mp4")),
+                        Pornhub.probe(client, "https://a.phncdn.com/video.mp4"));
+            }
+        }
+    }
 }
