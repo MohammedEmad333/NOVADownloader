@@ -84,11 +84,17 @@ def verify_reserved_slot(tag, expected_sha, tag_pages, release_pages):
         raise ValueError(f"Release {tag} appeared after tag reservation")
 
 
+class DraftNotVisible(ValueError):
+    """A valid inventory has not yet listed the newly created draft."""
+
+
 def verify_created_release(tag, expected_sha, created_id, tag_pages, release_pages):
     if type(created_id) is not int or created_id <= 0:
         raise ValueError("Invalid created release ID")
     tags, releases = matching_inventory(tag, tag_pages, release_pages)
     verify_expected_tag(tag, expected_sha, tags)
+    if not releases and not any(item["id"] == created_id for item in inventory_records(release_pages)):
+        raise DraftNotVisible(f"Expected exactly one release for {tag}; found 0")
     if len(releases) != 1:
         raise ValueError(f"Expected exactly one release for {tag}; found {len(releases)}")
     release = releases[0]
@@ -140,5 +146,8 @@ if __name__ == "__main__":
             verify_artifacts(Path(directory), *identity)
         else:
             raise ValueError("Unknown release check")
+    except DraftNotVisible as failure:
+        print(f"Release gate: {failure}", file=sys.stderr)
+        sys.exit(75)
     except (ValueError, TypeError, KeyError, OSError) as failure:
         sys.exit(f"Release gate: {failure}")
