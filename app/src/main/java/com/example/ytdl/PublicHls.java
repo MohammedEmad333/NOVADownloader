@@ -125,7 +125,7 @@ final class PublicHls {
     }
 
     static List<PublicVideoLinks.Video> variants(String url) throws IOException {
-        final Manifest manifest = fetchManifest(url);
+        final Manifest manifest = fetchManifest(url, false);
         return variants(manifest.url, manifest.text);
     }
 
@@ -209,13 +209,18 @@ final class PublicHls {
 
     static File download(Context context, long id, String manifestUrl,
                          Net.Progress progress, Net.Control control) throws IOException {
+        return downloadChecked(context, id, manifestUrl, progress, control, false);
+    }
+
+    static File downloadChecked(Context context, long id, String manifestUrl, Net.Progress progress,
+                                Net.Control control, boolean viewkeySource) throws IOException {
         control.checkpoint();
-        Manifest remote = fetchManifest(manifestUrl);
+        Manifest remote = fetchManifest(manifestUrl, viewkeySource);
         final List<PublicVideoLinks.Video> master = variantsOnly(remote.url, remote.text);
         if (!master.isEmpty()) {
             // If an extractor supplied a master manifest directly, choose its highest
             // non-external-audio rendition. Page previews expose individual variants.
-            remote = fetchManifest(master.get(0).url);
+            remote = fetchManifest(master.get(0).url, viewkeySource);
         }
         final Playlist playlist = parseMedia(remote.url, remote.text);
         final File dir = directory(context, id);
@@ -244,7 +249,7 @@ final class PublicHls {
             final Segment item = playlist.segments.get(i);
             final File segment = new File(dir, String.format(Locale.US, "%04d.ts", i));
             if (!segment.isFile() || segment.length() <= 0) {
-                downloadSegment(item.url, segment, control, MAX_TOTAL_BYTES - total);
+                downloadSegment(item.url, segment, control, MAX_TOTAL_BYTES - total, viewkeySource);
             }
             total += segment.length();
             if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
@@ -354,8 +359,8 @@ final class PublicHls {
         }
     }
 
-    private static Manifest fetchManifest(String url) throws IOException {
-        final Response response = execute(url);
+    private static Manifest fetchManifest(String url, boolean viewkeySource) throws IOException {
+        final Response response = execute(url, viewkeySource);
         try (Response close = response) {
             if (!close.isSuccessful() || close.body() == null) {
                 throw new IOException("HLS manifest HTTP " + close.code());
@@ -370,13 +375,13 @@ final class PublicHls {
     }
 
     private static void downloadSegment(String url, File target,
-                                        Net.Control control, long remainingBytes) throws IOException {
+                                        Net.Control control, long remainingBytes, boolean viewkeySource) throws IOException {
         final long limit = Math.min(remainingBytes, MAX_SEGMENT_BYTES);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
             throw new IOException("Cannot reset incomplete HLS segment");
         }
-        try (Response response = execute(url)) {
+        try (Response response = execute(url, viewkeySource)) {
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("HLS segment HTTP " + response.code());
             }
@@ -412,13 +417,24 @@ final class PublicHls {
         }
     }
 
-    private static Response execute(String url) throws IOException {
+    static Request mediaRequest(String url, boolean viewkeySource) throws IOException {
+        Request.Builder request = new Request.Builder().url(safeUrl(url))
+                .header("User-Agent", Net.USER_AGENT)
+                .header("Accept-Encoding", "identity");
+        if (viewkeySource) {
+            // Recheck each destination, including redirects and playlist-supplied links.
+            if (!Pornhub.mediaHost(request.build().url().host()))
+                throw new IOException("Unexpected HLS media host");
+            request.header("Origin", "https://www.pornhub.com")
+                    .header("Referer", "https://www.pornhub.com/");
+        }
+        return request.build();
+    }
+
+    private static Response execute(String url, boolean viewkeySource) throws IOException {
         String current = safeUrl(url);
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-            final Request request = new Request.Builder().url(current)
-                    .header("User-Agent", Net.USER_AGENT)
-                    .header("Accept-Encoding", "identity")
-                    .build();
+            final Request request = mediaRequest(current, viewkeySource);
             final Response response = HTTP.newCall(request).execute();
             final int code = response.code();
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
