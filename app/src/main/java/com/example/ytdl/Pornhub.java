@@ -24,7 +24,7 @@ import okhttp3.Response;
 
 /** Public single-video pages. Only canonical page links belong in the queue. */
 final class Pornhub {
-    private static final int MAX_BYTES = 768 * 1024;
+    private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final Pattern DEFINITIONS = Pattern.compile(
             "[\"']mediaDefinitions[\"']\\s*:\\s*(?=\\[)");
     private static final Pattern HEIGHT = Pattern.compile("(?i)(?:^|[_/])(\\d{3,4})p(?:[_.\\/]|$)");
@@ -168,11 +168,32 @@ final class Pornhub {
                 throw new IOException("Pornhub page unavailable (HTTP " + response.code() + ")");
             }
             byte[] data = Net.readLimited(response.body().byteStream(), MAX_BYTES, "Pornhub page");
-            return parse(page, new String(data, StandardCharsets.UTF_8));
+            return parse(page, new String(data, StandardCharsets.UTF_8),
+                    parameter(URI.create(input.trim()), "nova_format"), Pornhub::metadata);
         }
     }
 
     static Video parse(String page, String html) throws IOException {
+        return parse(page, html, null, null);
+    }
+
+    interface Metadata {
+        String read(String url, String page) throws IOException;
+    }
+
+    private static String metadata(String url, String page) throws IOException {
+        Request request = new Request.Builder().url(url)
+                .header("User-Agent", Net.USER_AGENT).header("Referer", page)
+                .header("Accept", "application/json").build();
+        try (Response response = HTTP.newCall(request).execute()) {
+            if (!response.isSuccessful() || response.body() == null)
+                throw new IOException("Pornhub quality list unavailable (HTTP " + response.code() + ")");
+            return new String(Net.readLimited(response.body().byteStream(), 256 * 1024,
+                    "Pornhub quality list"), StandardCharsets.UTF_8);
+        }
+    }
+
+    static Video parse(String page, String html, String format, Metadata reader) throws IOException {
         Matcher match = DEFINITIONS.matcher(html);
         if (!match.find()) throw new IOException("No public Pornhub media definitions found");
         JSONArray entries;
@@ -183,17 +204,50 @@ final class Pornhub {
         }
         TreeMap<Integer, Quality> mp4 = new TreeMap<>(Collections.reverseOrder());
         TreeMap<Integer, Quality> hls = new TreeMap<>(Collections.reverseOrder());
+        String endpoint = collect(entries, mp4, hls);
+        boolean preferHls = "hls".equals(format);
+        if (reader != null && endpoint != null && mp4.isEmpty() && !preferHls) {
+            try {
+                collect(new JSONArray(reader.read(endpoint, page)), mp4, hls);
+            } catch (IOException | JSONException failure) {
+                if (hls.isEmpty() || "mp4".equals(format))
+                    throw new IOException("Pornhub quality list unavailable", failure);
+            }
+        }
+        List<Quality> options = new ArrayList<>((preferHls || mp4.isEmpty() ? hls : mp4).values());
+        if (options.isEmpty()) throw new IOException("No public Pornhub MP4 or HLS stream found");
+        Matcher og = OG.matcher(html);
+        Matcher title = TITLE.matcher(html);
+        String raw = og.find() ? og.group(2) : title.find() ? title.group(1) : "";
+        String name = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
+                .replaceFirst("(?i)\\s*[-|]\\s*Pornhub.*$", "").trim();
+        if (name.isEmpty()) name = "Pornhub " + page.substring(page.lastIndexOf('=') + 1);
+        return new Video(page, Streams.sanitize(name), options.subList(0, Math.min(12, options.size())));
+    }
+
+    // Only follow one same-origin metadata URL from the original page, never nested lists.
+    private static String collect(JSONArray entries, TreeMap<Integer, Quality> mp4,
+                                  TreeMap<Integer, Quality> hls) {
+        String endpoint = null;
         for (int i = 0; i < entries.length(); i++) {
             JSONObject entry = entries.optJSONObject(i);
             if (entry == null) continue;
             String url;
             try {
-                url = PublicUrls.requireHttps(entry.optString("videoUrl", "").trim());
+                String raw = entry.optString("videoUrl", "").trim();
+                if (raw.startsWith("/video/get_media?")) raw = "https://www.pornhub.com" + raw;
+                url = PublicUrls.requireHttps(raw);
             } catch (IOException invalid) {
                 continue;
             }
             URI uri = URI.create(url);
             if (!mediaHost(uri.getHost())) continue;
+            if (endpoint == null && "www.pornhub.com".equalsIgnoreCase(uri.getHost())
+                    && "/video/get_media".equals(uri.getRawPath()) && uri.getRawQuery() != null
+                    && "mp4".equalsIgnoreCase(entry.optString("format"))) {
+                endpoint = url;
+                continue;
+            }
             String path = uri.getPath().toLowerCase(Locale.ROOT);
             boolean progressive = path.endsWith(".mp4");
             if (!progressive && !path.endsWith(".m3u8")) continue;
@@ -206,14 +260,6 @@ final class Pornhub {
             if (height < 144 || height > 4320) height = 0;
             (progressive ? mp4 : hls).putIfAbsent(height, new Quality(url, height, progressive));
         }
-        List<Quality> options = new ArrayList<>((mp4.isEmpty() ? hls : mp4).values());
-        if (options.isEmpty()) throw new IOException("No public Pornhub MP4 or HLS stream found");
-        Matcher og = OG.matcher(html);
-        Matcher title = TITLE.matcher(html);
-        String raw = og.find() ? og.group(2) : title.find() ? title.group(1) : "";
-        String name = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
-                .replaceFirst("(?i)\\s*[-|]\\s*Pornhub.*$", "").trim();
-        if (name.isEmpty()) name = "Pornhub " + page.substring(page.lastIndexOf('=') + 1);
-        return new Video(page, Streams.sanitize(name), options.subList(0, Math.min(12, options.size())));
+        return endpoint;
     }
 }

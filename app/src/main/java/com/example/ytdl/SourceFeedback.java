@@ -74,6 +74,17 @@ final class SourceFeedback {
                     "Spotify's public track details could not be read.",
                     "تعذّرت قراءة بيانات الأغاني العامة من Spotify.");
         }
+        if (Pornhub.owns(input)) {
+            if (raw.contains("too large")) return NovaPreferences.text(context,
+                    "This video page exceeds the size limit.", "حجم صفحة الفيديو أكبر من الحد المسموح.");
+            if (raw.contains("quality list")) return NovaPreferences.text(context,
+                    "Could not load video qualities. Retry later.", "تعذّر تحميل جودات الفيديو. حاول لاحقًا.");
+            if (raw.contains("page unavailable")) return NovaPreferences.text(context,
+                    "The site did not return a public video page.", "لم يوفّر الموقع صفحة فيديو عامة.");
+            if (raw.contains("metadata") || raw.contains("no public")) return NovaPreferences.text(context,
+                    "Page loaded, but no supported public stream was found.",
+                    "تم تحميل الصفحة دون العثور على بث عام مدعوم.");
+        }
         if (isX && (raw.contains("no public") || raw.contains("unavailable")
                 || raw.contains("no accessible media"))) {
             return NovaPreferences.text(context,

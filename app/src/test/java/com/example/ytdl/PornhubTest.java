@@ -75,4 +75,33 @@ public class PornhubTest {
         assertThrows(IOException.class, () -> Pornhub.parse(PAGE, START + "]"));
         assertThrows(IOException.class, () -> Pornhub.parse(PAGE, START + "{"));
     }
+
+    private static final String LIST = "{\"format\":\"mp4\",\"videoUrl\":\"/video/get_media?s=one\"}";
+    private static final String HLS = "{\"videoUrl\":\"https://a.phncdn.com/auto.m3u8\"}";
+
+    @Test public void resolvesPublicListAndRefreshesQueuedMp4() throws Exception {
+        String html = START + LIST + "," + HLS + "]";
+        Pornhub.Video video = Pornhub.parse(PAGE, html, null, (url, page) -> {
+            assertEquals(PAGE, page);
+            assertEquals("https://www.pornhub.com/video/get_media?s=one", url);
+            return "[{\"quality\":\"720p\",\"videoUrl\":\"https://a.phncdn.com/v.mp4?sig=old\"}]";
+        });
+        String queued = video.select(PAGE).queueUrl(PAGE);
+        assertFalse(queued.contains("sig="));
+        assertTrue(queued.contains("nova_quality=h720"));
+        Pornhub.Video fresh = Pornhub.parse(PAGE, html, "mp4", (url, page) ->
+                "[{\"quality\":720,\"videoUrl\":\"https://a.phncdn.com/v.mp4?sig=new\"}]");
+        assertTrue(fresh.select(queued).url.endsWith("sig=new"));
+    }
+
+    @Test public void preservesHlsAndRejectsNestedOrForeignLists() throws Exception {
+        String html = START + LIST + "," + HLS + "]";
+        assertFalse(Pornhub.parse(PAGE, html, null, (url, page) -> "invalid").select(PAGE).progressive);
+        Pornhub.Metadata never = (url, page) -> { throw new AssertionError("Unexpected request"); };
+        assertFalse(Pornhub.parse(PAGE, html, "hls", never).select(PAGE).progressive);
+        assertThrows(IOException.class, () -> Pornhub.parse(PAGE,
+                START + LIST.replace("/video/", "https://evil.example/video/") + "]", null, never));
+        assertThrows(IOException.class, () -> Pornhub.parse(PAGE, START + LIST + "]", null,
+                (url, page) -> "[" + LIST + ",{\"videoUrl\":\"https://evil.example/v.mp4\"}]"));
+    }
 }
