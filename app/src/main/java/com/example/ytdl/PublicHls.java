@@ -341,6 +341,41 @@ final class PublicHls {
         return manifest;
     }
 
+    // Only a fully generated local playlist may bypass network resolution.
+    static String checkpoint(File manifest) throws IOException {
+        if (!manifest.isFile() || manifest.length() > MAX_MANIFEST_BYTES) return null;
+        String text = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8);
+        if (!text.startsWith("#EXTM3U\n") || !text.endsWith("#EXT-X-ENDLIST\n")) return null;
+        StringBuilder identity = new StringBuilder(text);
+        int count = 0;
+        boolean mapped = false;
+        for (String line : text.split("\n")) {
+            if (line.startsWith("#EXT-X-MAP:")) {
+                if (mapped || count != 0 || !line.equals("#EXT-X-MAP:URI=\"init.mp4\"")) return null;
+                mapped = true;
+                line = "init.mp4";
+            } else if (line.startsWith("#")) {
+                continue;
+            } else {
+                if (++count > MAX_SEGMENTS || !line.equals(String.format(Locale.US,
+                        mapped ? "%04d.m4s" : "%04d.ts", count - 1))) return null;
+            }
+            File part = new File(manifest.getParentFile(), line);
+            if (!part.isFile() || part.length() <= 0 || part.length() > MAX_SEGMENT_BYTES) return null;
+            identity.append('\n').append(part.length());
+        }
+        return count == 0 ? null : sha256(identity.toString());
+    }
+
+    static boolean ready(Context context, long id, String expected) {
+        if (expected == null) return false;
+        try {
+            return expected.equals(checkpoint(new File(directory(context, id), "local.m3u8")));
+        } catch (IOException unavailable) {
+            return false;
+        }
+    }
+
     static File outputFile(Context context, long id) {
         return new File(context.getCacheDir(), "public-hls-" + id + ".mp4");
     }
@@ -364,7 +399,7 @@ final class PublicHls {
             throw new IOException("Cannot replace previous HLS output");
         }
         // FFmpeg only receives local files. It cannot make remote network requests.
-        final String command = "-y -protocol_whitelist file -allowed_extensions ALL -i "
+        final String command = "-y -nostdin -nostats -loglevel error -protocol_whitelist file -allowed_extensions ALL -i "
                 + quote(manifest.getAbsolutePath())
                 + " -map 0:v:0 -map 0:a:0? -c copy -movflags +faststart "
                 + quote(output.getAbsolutePath());
