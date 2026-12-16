@@ -271,6 +271,32 @@ final class PublicHls {
                 (bytes, network, complete, count) -> progress.onProgress(bytes, -1), control, false);
     }
 
+    private static final class ProgressLedger {
+        final long[] current;
+        final TransferProgress progress;
+        long total, received;
+        int complete;
+
+        ProgressLedger(int count, long init, TransferProgress progress) {
+            current = new long[count];
+            total = received = init;
+            this.progress = progress;
+        }
+
+        synchronized void record(int i, long bytes, boolean cached, boolean finished) throws IOException {
+            long delta = bytes - current[i];
+            if (bytes > MAX_SEGMENT_BYTES || total + delta > MAX_TOTAL_BYTES)
+                throw new IOException("HLS video exceeds size limit");
+            current[i] = bytes;
+            total += delta;
+            if (!cached && delta > 0) received += delta;
+            if (finished) complete++;
+            progress.report(total, received, complete, current.length);
+        }
+    }
+
+    interface SegmentProgress { void accept(long bytes) throws IOException; }
+
     interface TransferProgress {
         void report(long bytes, long network, int complete, int count);
     }
@@ -301,7 +327,6 @@ final class PublicHls {
         }
 
         long total = 0;
-        long network = 0;
         final int count = playlist.segments.size();
         progress.report(0, 0, 0, count);
         final StringBuilder local = new StringBuilder("#EXTM3U\n")
@@ -313,23 +338,27 @@ final class PublicHls {
             File init = new File(dir, "init.mp4");
             downloadSegment(playlist.init, init, control, MAX_TOTAL_BYTES, viewkeySource,
                     bytes -> progress.report(bytes, bytes, 0, count));
-            total = network = init.length();
+            total = init.length();
             local.append("#EXT-X-MAP:URI=\"init.mp4\"\n");
         }
-        for (int i = 0; i < playlist.segments.size(); i++) {
+        final ProgressLedger ledger = new ProgressLedger(count, total, progress);
+        final String pattern = playlist.init == null ? "%04d.ts" : "%04d.m4s";
+        SegmentPool.run(count, i -> {
             control.checkpoint();
-            final Segment item = playlist.segments.get(i);
-            final File segment = new File(dir, String.format(Locale.US, playlist.init == null ? "%04d.ts" : "%04d.m4s", i));
-            if (!segment.isFile() || segment.length() <= 0 || (item.span != null && segment.length() != item.span.length)) {
-                final long cachedAndReceived = total, received = network;
-                final int complete = i;
-                downloadSegment(item, segment, control, MAX_TOTAL_BYTES - total, viewkeySource,
-                        bytes -> progress.report(cachedAndReceived + bytes, received + bytes, complete, count));
-                network += segment.length();
+            Segment item = playlist.segments.get(i);
+            File segment = new File(dir, String.format(Locale.US, pattern, i));
+            boolean cached = segment.isFile() && segment.length() > 0
+                    && (item.span == null || segment.length() == item.span.length);
+            if (!cached) {
+                downloadSegment(item, segment, control, MAX_SEGMENT_BYTES, viewkeySource,
+                        bytes -> ledger.record(i, bytes, false, false));
             }
-            total += segment.length();
-            if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
-            progress.report(total, network, i + 1, count);
+            ledger.record(i, segment.length(), cached, true);
+        });
+        control.checkpoint();
+        for (int i = 0; i < count; i++) {
+            Segment item = playlist.segments.get(i);
+            File segment = new File(dir, String.format(Locale.US, pattern, i));
             if (item.discontinuity) local.append("#EXT-X-DISCONTINUITY\n");
             local.append("#EXTINF:")
                     .append(String.format(Locale.US, "%.3f", item.duration))
@@ -516,8 +545,9 @@ final class PublicHls {
 
     private static void downloadSegment(Segment item, File target,
                                         Net.Control control, long remainingBytes, boolean viewkeySource,
-                                        java.util.function.LongConsumer progress) throws IOException {
+                                        SegmentProgress progress) throws IOException {
         retryFetch(control, () -> {
+            progress.accept(0);
             downloadOnce(item, target, control, remainingBytes, viewkeySource, progress);
             return null;
         });
@@ -525,7 +555,7 @@ final class PublicHls {
 
     private static void downloadOnce(Segment item, File target, Net.Control control,
                                      long remainingBytes, boolean viewkeySource,
-                                     java.util.function.LongConsumer progress) throws IOException {
+                                     SegmentProgress progress) throws IOException {
         final long limit = Math.min(remainingBytes, item.span == null ? MAX_SEGMENT_BYTES : item.span.length);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
@@ -558,8 +588,8 @@ final class PublicHls {
                         throw new IOException("HLS segment exceeds size limit");
                     }
                     ensureSpace(part, count);
-                    out.write(buffer, 0, count);
                     progress.accept(written);
+                    out.write(buffer, 0, count);
                 }
             }
             if (item.span != null && written != item.span.length) throw new IOException("Incomplete HLS byte range");
