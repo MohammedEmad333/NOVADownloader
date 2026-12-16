@@ -280,6 +280,7 @@ of HTML. If no direct MP4 is present, NOVA can read one MP4 quality list
 (up to 256 KiB) from the canonical site's /video/get_media endpoint.
 Only approved HTTPS media hosts are accepted. Public HLS VOD remains
 available as a fallback and queued HLS transfers keep their original format.
+For viewkey HLS, NOVA sends the site origin and root referrer to approved media hosts only. Each redirect and segment is checked separately. These headers omit the video identifier and cookies.
 The queue stores the canonical page, height and format and refreshes links
 before transfer and resume. A missing selection fails instead of switching
 formats. MP4 redirects stay on provider or CDN hosts and require an MP4
