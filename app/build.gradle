@@ -34,7 +34,7 @@ android {
 
 dependencies {
     implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.26.5'
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
     implementation 'androidx.work:work-runtime:2.12.0'
 
     // FFmpegKit handles HLS conversion and audio export.
