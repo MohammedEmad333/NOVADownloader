@@ -6,7 +6,7 @@
 - A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.7 (code 44) is the proposed build with extended clear HLS VOD support. The signed v2.7.6 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.8 (code 45) is the proposed build with public HLS transfer progress. The signed v2.7.7 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
@@ -75,6 +75,7 @@ files as usual.
 - Download only unencrypted, completed HLS VOD playlists using bounded segment
   requests. Segments are stored in app-private cache and remuxed locally; FFmpeg
   receives only local files, never remote URLs.
+- Public HLS progress counts completed segments. Bytes include partial and cached data. Speed excludes cached data. After 15 seconds without progress, the transfer screen shows “Waiting for data”. Conversion and saving follow the transfer stage.
 - Public HLS accepts clear MPEG-TS and single-map fragmented MP4. NOVA preserves discontinuities and validates HTTP 206 ranges before caching each requested slice.
 - Existing queue, pause/resume, Wi-Fi-only, storage checks and MediaStore
   publishing are reused. HLS tasks re-resolve extractor manifests when resumed.

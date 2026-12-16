@@ -1780,7 +1780,7 @@ public class MainActivity extends Activity {
 
             final TextView meta = Ui.sans(MainActivity.this, 12, Ui.MUTED);
             meta.setText(metaLine(task));
-            meta.setMaxLines(2);
+            meta.setMaxLines(task.hlsActivity > 0 ? 3 : 2);
             final LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
             metaParams.topMargin = Ui.dp(MainActivity.this, 8);
             metaParams.bottomMargin = Ui.dp(MainActivity.this, 12);
@@ -2032,7 +2032,9 @@ public class MainActivity extends Activity {
     private static String metaLine(final DownloadService.Task task) {
         final StringBuilder s = new StringBuilder(task.formatLabel()).append("  ")
                 .append(task.state.label.toUpperCase(Locale.US));
-        if (task.state.transferring() && task.total > 0) {
+        if (task.state == DownloadService.State.VIDEO && task.hlsActivity > 0) {
+            s.append("\n").append(task.hlsStatus(android.os.SystemClock.elapsedRealtime()));
+        } else if (task.state.transferring() && task.total > 0) {
             s.append("  ").append(Ui.bytes(task.done)).append(" / ").append(Ui.bytes(task.total));
             if (task.bytesPerSecond > 0) {
                 s.append("  ").append(Ui.bytes(task.bytesPerSecond)).append("/s");

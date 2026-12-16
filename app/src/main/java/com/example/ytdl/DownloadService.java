@@ -285,6 +285,28 @@ public class DownloadService extends Service {
 
         public volatile State state = State.QUEUED;
         public volatile long done;
+        volatile int hlsCompleted, hlsCount;
+        volatile long hlsActivity;
+        long hlsNotifyAt;
+
+        void recordHls(long bytes, long network, int complete, int count, long now) {
+            if (bytes != done || complete != hlsCompleted || count != hlsCount) hlsActivity = now;
+            done = bytes;
+            hlsCount = count;
+            hlsCompleted = complete;
+            if (rateAt == 0 || now - rateAt >= 1000) {
+                if (rateAt != 0) bytesPerSecond = Math.max(0, network - rateBytes) * 1000 / (now - rateAt);
+                rateAt = now;
+                rateBytes = network;
+            }
+        }
+
+        String hlsStatus(long now) {
+            String detail = hlsCount == 0 ? "Loading playlist" :
+                    percent() + "% · " + hlsCompleted + "/" + hlsCount + " segments · " + Ui.bytes(done);
+            if (now - hlsActivity >= 15000) return detail + " · Waiting for data";
+            return bytesPerSecond > 0 ? detail + " · " + Ui.bytes(bytesPerSecond) + "/s" : detail;
+        }
         public volatile long total = -1;
         public volatile long bytesPerSecond;
         public volatile String error;
@@ -377,6 +399,8 @@ public class DownloadService extends Service {
         }
 
         public int percent() {
+            int count = hlsCount;
+            if (total <= 0 && count > 0) return Math.min(100, hlsCompleted * 100 / count);
             if (total <= 0) {
                 return 0;
             }
@@ -1466,8 +1490,16 @@ public class DownloadService extends Service {
 
     private void transferPublicHls(final Task task, final Net.Control control) throws Exception {
         stage(task, State.VIDEO);
+        task.hlsActivity = SystemClock.elapsedRealtime();
         final File manifest = PublicHls.downloadChecked(this, task.id, task.videoUrl,
-                (done, total) -> report(task, done, total), control, Pornhub.isPornhubUrl(task.pageUrl));
+                (bytes, network, complete, count) -> {
+                    long now = SystemClock.elapsedRealtime();
+                    task.recordHls(bytes, network, complete, count, now);
+                    if (now - task.hlsNotifyAt >= 1000 || complete == count) {
+                        task.hlsNotifyAt = now;
+                        update(task);
+                    }
+                }, control, Pornhub.isPornhubUrl(task.pageUrl));
         control.checkpoint();
         task.state = State.MERGING;
         update(task);
@@ -1526,6 +1558,8 @@ public class DownloadService extends Service {
         task.done = 0;
         task.total = -1;
         task.bytesPerSecond = 0;
+        task.hlsCount = task.hlsCompleted = 0;
+        task.hlsActivity = task.hlsNotifyAt = 0;
         task.rateAt = 0;
         task.rateBytes = 0;
         update(task);
@@ -1681,7 +1715,9 @@ public class DownloadService extends Service {
         }
 
         final StringBuilder text = new StringBuilder(task.state.label);
-        if (task.state.transferring() && task.total > 0) {
+        if (task.state == State.VIDEO && task.hlsActivity > 0) {
+            text.append(" · ").append(task.hlsStatus(SystemClock.elapsedRealtime()));
+        } else if (task.state.transferring() && task.total > 0) {
             text.append(' ').append(Ui.bytes(task.done))
                     .append(" / ").append(Ui.bytes(task.total));
             if (task.bytesPerSecond > 0) {
