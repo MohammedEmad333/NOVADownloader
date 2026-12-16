@@ -448,7 +448,12 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
   process a **finite, unencrypted MPEG-TS HLS** playlist available on
   `video.twimg.com`; it caches segments locally, then remuxes them to MP4
   without giving FFmpeg network access.
-- Segment cache survives pauses and restarts when the playlist fingerprint
+- After all public HLS segments arrive, NOVA saves a conversion checkpoint.
+  Resume checks the local playlist and file lengths before requesting fresh links.
+  MP4 assembly runs in a private worker process. If it stops, Resume retries
+  assembly when the checkpoint is intact. Cancel deletes the cached files.
+  Earlier versions did not save this checkpoint.
+- Partial segment cache survives pauses and restarts when the playlist fingerprint
   remains unchanged. A changed playlist resets the segment cache rather
   than appending bytes from a different source.
 - Protection: HTTPS and CDN hostname allowlist, no redirects to other hosts,
