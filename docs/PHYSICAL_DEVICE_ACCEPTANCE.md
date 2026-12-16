@@ -19,3 +19,23 @@ Record device model, Android build, APK SHA-256, certificate SHA-256, source com
 | Arabic and English UI | On narrow and larger screens, exercise Arabic RTL and English queue, error labels, playback controls, and notifications. | Not tested | Not tested |
 
 For timeout testing on a dedicated device, follow the Android time-limit test procedure and restore the device configuration afterward. [Android foreground-service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout)
+
+## Issue #76 · internal video (pending physical verification)
+
+Record build SHA, device, Android version and results separately. Keep signed upgrade
+testing separate from debug installs. Preserve the original files and app data.
+
+1. On Android 13 open both existing 480p and 720p merged downloads in Library
+   and Downloads. Compare the same files externally. Check moving picture and
+   audible, synchronized sound throughout the 17 s portrait AVC Main 720×1280
+   60 fps / AAC-LC stereo 44.1 kHz sample. Repeat with landscape media.
+2. Pause, change speed while paused, rotate, resume, seek, skip ±10 s, background,
+   reopen mid-file and replay after completion. Verify PiP hides both bars and
+   fits the video. Check background audio separately.
+3. Try narrow and wide screens in Arabic and English with TalkBack. Check
+   title truncation, touch targets, navigation insets, and unobstructed playback.
+4. Test unsupported video and a missing file. Check guidance and external open.
+   For failures collect only reviewed NovaVideo events (track type, decoder match,
+   size, surface validity, first frame and numeric errors). Never attach full logs,
+   URLs, file paths, tokens or private media. A decoder match alone does not
+   establish successful rendering.
