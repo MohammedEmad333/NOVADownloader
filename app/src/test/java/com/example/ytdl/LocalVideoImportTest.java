@@ -88,7 +88,14 @@ public final class LocalVideoImportTest {
     @Test public void exploreIncludesOfficialXOpenAndLocalImportActions() {
         final MainActivity activity = Robolectric.buildActivity(MainActivity.class)
                 .create().start().resume().get();
-        assertNotNull(findText(activity.findViewById(android.R.id.content), "Open post in X"));
+        View root = activity.findViewById(android.R.id.content);
+        View tools = findText(root, "More tools  +");
+        View local = findText(root, "Import saved video");
+        assertNotNull(tools);
+        assertEquals(View.GONE, ((View) local.getParent()).getVisibility());
+        tools.performClick();
+        assertEquals(View.VISIBLE, ((View) local.getParent()).getVisibility());
+        assertNotNull(findText(root, "Open post in X"));
         assertNotNull(findText(activity.findViewById(android.R.id.content), "Import saved video"));
     }
 }

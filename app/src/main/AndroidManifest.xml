@@ -17,7 +17,7 @@
         android:label="NOVA Downloader"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/NovaTheme">
 
         <activity
             android:name=".MainActivity"

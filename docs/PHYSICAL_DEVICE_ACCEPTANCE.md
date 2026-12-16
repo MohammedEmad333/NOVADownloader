@@ -39,3 +39,11 @@ testing separate from debug installs. Preserve the original files and app data.
    size, surface validity, first frame and numeric errors). Never attach full logs,
    URLs, file paths, tokens or private media. A decoder match alone does not
    establish successful rendering.
+
+## App-wide interface review (pending)
+
+- Check a narrow phone, landscape and tablet in English and Arabic with normal and enlarged fonts.
+- Paste and preview a link, run a search and open recent searches. Verify navigation icons, keyboard focus and TalkBack labels.
+- Inspect progress, pause and resume in Transfers. Open Library filters and batch controls, then scroll files independently in both grid and list views.
+- Check language, quality, charging and schedule fields. Open storage recovery and dismiss its confirmation without deleting data.
+- Open a shared link, play saved audio in landscape, return to video and check the visible frame and PiP controls.

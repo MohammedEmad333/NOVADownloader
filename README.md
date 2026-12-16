@@ -979,3 +979,25 @@ History includes status badges and open/share actions.
 
 No WebView, new UI framework, or change to the queue's on-disk format is needed.
 The views style themselves on creation, replacing post-render UI mutations.
+
+## Android interface
+
+NOVA uses a charcoal background, lime primary actions, mint secondary accents
+and text labels for transfer states. The three navigation icons open Explore,
+Transfers and Library. Explore places discovery beside recent searches directly
+below the input. More tools opens X and local import actions. In Library,
+open Library tools for collections, filters and multi-select. Use the three-dot
+menu on a file for secondary actions such as favorites or external playback.
+Transfers shows bulk controls only when applicable. Imported files have no
+shareable source link.
+
+Shared view styles live in `Ui.java`, navigation in `NovaNavigation.java`
+and native dialog and launch colors in `res/values/styles.xml`. Keep the
+launcher and native theme aligned with the shared palette. Validate English
+and Arabic layouts using the [device checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md).
+
+Empty Transfers offers **Explore media**. When a filter hides every row,
+**Show all downloads** resets the filter and preserves the sort order.
+**Clear finished entries** appears only in the unfiltered queue with completed,
+failed or cancelled records. It clears those records from Transfers and Library
+while leaving the media files on the device.

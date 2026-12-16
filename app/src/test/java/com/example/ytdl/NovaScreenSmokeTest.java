@@ -46,9 +46,9 @@ public final class NovaScreenSmokeTest {
         final View root = activity.findViewById(android.R.id.content);
         assertNotNull(root);
         assertTrue(hasText(root, "NOVA"));
-        assertTrue(hasText(root, "✦  Explore"));
-        assertTrue(hasText(root, "↓  Transfers"));
-        assertTrue(hasText(root, "▣  Library"));
+        assertTrue(hasText(root, "Explore"));
+        assertTrue(hasText(root, "Transfers"));
+        assertTrue(hasText(root, "Library"));
         assertTrue(hasText(root, "Find it. Save it."));
         assertTrue(hasText(root, "In motion"));
         assertTrue(hasText(root, "Discover media  →"));
@@ -103,9 +103,9 @@ public final class NovaScreenSmokeTest {
         final HistoryActivity activity = Robolectric.buildActivity(HistoryActivity.class)
                 .create().start().resume().get();
         final View root = activity.findViewById(android.R.id.content);
-        assertTrue(hasText(root, "✦  Explore"));
-        assertTrue(hasText(root, "↓  Transfers"));
-        assertTrue(hasText(root, "▣  Library"));
+        assertTrue(hasText(root, "Explore"));
+        assertTrue(hasText(root, "Transfers"));
+        assertTrue(hasText(root, "Library"));
         assertTrue(hasText(root, "Grid view"));
     }
 
@@ -116,5 +116,46 @@ public final class NovaScreenSmokeTest {
         assertNotNull(root);
         assertTrue(hasText(root, "Your collection"));
         assertTrue(hasText(root, "NOVA / YOUR LIBRARY"));
+    }
+
+    @Test public void libraryLeavesSpaceForResultsOnShortScreens() {
+        var controller = Robolectric.buildActivity(HistoryActivity.class).create().start().resume();
+        HistoryActivity activity = controller.get();
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        ViewGroup screen = (ViewGroup) content.getChildAt(0);
+        for (int[] size : new int[][]{{320, 480}, {568, 280}, {800, 1000}}) {
+            int w = Ui.dp(activity, size[0]), h = Ui.dp(activity, size[1]);
+            screen.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            screen.layout(0, 0, w, h);
+            assertTrue(screen.getChildAt(0) instanceof android.widget.ScrollView);
+            assertTrue(screen.getChildAt(0).getHeight() <= h / 2);
+            assertTrue(Math.max(screen.getChildAt(1).getHeight(), screen.getChildAt(2).getHeight())
+                    >= Ui.dp(activity, 48));
+            assertTrue(screen.getChildAt(3).getBottom() <= h);
+        }
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void emptyTransfersHasInsetCardAndNoClearHistoryAction() {
+        var controller = Robolectric.buildActivity(MainActivity.class,
+                NovaNavigation.mainIntent(org.robolectric.RuntimeEnvironment.getApplication(),
+                        NovaNavigation.TRANSFERS)).create().start().resume();
+        MainActivity activity = controller.get();
+        java.util.List<ListView> lists = new java.util.ArrayList<>();
+        collectLists(activity.findViewById(android.R.id.content), lists);
+        ListView queue = lists.get(1);
+        android.widget.ListAdapter adapter = queue.getAdapter();
+        View footer = adapter.getView(adapter.getCount() - 1, null, queue);
+        assertEquals(View.GONE, footer.getVisibility());
+        ViewGroup row = (ViewGroup) adapter.getView(queue.getHeaderViewsCount(), null, queue);
+        assertTrue(hasText(row, "No downloads yet"));
+        assertEquals(Ui.dp(activity, 18), row.getPaddingLeft());
+        assertEquals(row.getPaddingLeft(), row.getPaddingRight());
+        ViewGroup card = (ViewGroup) row.getChildAt(0);
+        card.getChildAt(card.getChildCount() - 1).performClick();
+        assertEquals(View.GONE, queue.getVisibility());
+        assertEquals(View.VISIBLE, lists.get(0).getVisibility());
+        controller.pause().stop().destroy();
     }
 }
