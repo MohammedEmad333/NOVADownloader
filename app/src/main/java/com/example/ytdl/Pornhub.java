@@ -39,8 +39,10 @@ final class Pornhub {
             .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .addNetworkInterceptor(chain -> {
-                Response response = chain.proceed(chain.request());
-                if (response.isSuccessful() && !mediaType(response.header("Content-Type"))) {
+                Request media = chain.request().newBuilder()
+                        .header("Referer", "https://www.pornhub.com/").build();
+                Response response = chain.proceed(media);
+                if (!"HEAD".equals(media.method()) && response.isSuccessful() && !mediaType(response.header("Content-Type"))) {
                     response.close();
                     throw new IOException("Expected a Pornhub MP4 response");
                 }
@@ -169,7 +171,7 @@ final class Pornhub {
             }
             byte[] data = Net.readLimited(response.body().byteStream(), MAX_BYTES, "Pornhub page");
             return parse(page, new String(data, StandardCharsets.UTF_8),
-                    parameter(URI.create(input.trim()), "nova_format"), Pornhub::metadata);
+                    parameter(URI.create(input.trim()), "nova_format"), Pornhub::metadata, Pornhub::reachable);
         }
     }
 
@@ -194,6 +196,34 @@ final class Pornhub {
     }
 
     static Video parse(String page, String html, String format, Metadata reader) throws IOException {
+        return parse(page, html, format, reader, null);
+    }
+
+    interface Probe {
+        boolean reachable(String url) throws IOException;
+    }
+
+    private static boolean reachable(String url) throws IOException {
+        return probe(VIDEO_HTTP.newBuilder()
+                .callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build(), url);
+    }
+
+    static boolean probe(OkHttpClient client, String url) throws IOException {
+        Request head = new Request.Builder().url(url).head()
+                .header("User-Agent", Net.USER_AGENT)
+                .header("Accept-Encoding", "identity").build();
+        try (Response response = client.newCall(head).execute()) {
+            // A server may allow GET but implement no HEAD method.
+            if (response.code() == 405 || response.code() == 501) return true;
+            String mime = response.header("Content-Type");
+            return response.isSuccessful() && response.code() != 204
+                    && (mime == null || mediaType(mime))
+                    && !"0".equals(response.header("Content-Length"));
+        }
+    }
+
+    static Video parse(String page, String html, String format, Metadata reader, Probe probe)
+            throws IOException {
         Matcher match = DEFINITIONS.matcher(html);
         if (!match.find()) throw new IOException("No public Pornhub media definitions found");
         JSONArray entries;
@@ -206,12 +236,22 @@ final class Pornhub {
         TreeMap<Integer, Quality> hls = new TreeMap<>(Collections.reverseOrder());
         String endpoint = collect(entries, mp4, hls);
         boolean preferHls = "hls".equals(format);
-        if (reader != null && endpoint != null && mp4.isEmpty() && !preferHls) {
+        if (reader != null && endpoint != null && !preferHls) {
             try {
-                collect(new JSONArray(reader.read(endpoint, page)), mp4, hls);
+                TreeMap<Integer, Quality> listed = new TreeMap<>(Collections.reverseOrder());
+                collect(new JSONArray(reader.read(endpoint, page)), listed, new TreeMap<>());
+                mp4.putAll(listed);
             } catch (IOException | JSONException failure) {
-                if (hls.isEmpty() || "mp4".equals(format))
+                if (mp4.isEmpty() && (hls.isEmpty() || "mp4".equals(format)))
                     throw new IOException("Pornhub quality list unavailable", failure);
+            }
+        }
+        // Probe only during discovery. A queued transfer must keep its original format.
+        if (format == null && probe != null && !hls.isEmpty() && !mp4.isEmpty()) {
+            try {
+                if (!probe.reachable(mp4.firstEntry().getValue().url)) mp4.clear();
+            } catch (IOException unreachable) {
+                mp4.clear();
             }
         }
         List<Quality> options = new ArrayList<>((preferHls || mp4.isEmpty() ? hls : mp4).values());
@@ -235,6 +275,7 @@ final class Pornhub {
             String url;
             try {
                 String raw = entry.optString("videoUrl", "").trim();
+                if (raw.startsWith("//")) raw = "https:" + raw;
                 if (raw.startsWith("/video/get_media?")) raw = "https://www.pornhub.com" + raw;
                 url = PublicUrls.requireHttps(raw);
             } catch (IOException invalid) {
@@ -244,7 +285,7 @@ final class Pornhub {
             if (!mediaHost(uri.getHost())) continue;
             if (endpoint == null && "www.pornhub.com".equalsIgnoreCase(uri.getHost())
                     && "/video/get_media".equals(uri.getRawPath()) && uri.getRawQuery() != null
-                    && "mp4".equalsIgnoreCase(entry.optString("format"))) {
+                    && !"hls".equalsIgnoreCase(entry.optString("format"))) {
                 endpoint = url;
                 continue;
             }
