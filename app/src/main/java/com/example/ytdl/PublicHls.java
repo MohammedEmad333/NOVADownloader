@@ -267,10 +267,15 @@ final class PublicHls {
 
     static File download(Context context, long id, String manifestUrl,
                          Net.Progress progress, Net.Control control) throws IOException {
-        return downloadChecked(context, id, manifestUrl, progress, control, false);
+        return downloadChecked(context, id, manifestUrl,
+                (bytes, network, complete, count) -> progress.onProgress(bytes, -1), control, false);
     }
 
-    static File downloadChecked(Context context, long id, String manifestUrl, Net.Progress progress,
+    interface TransferProgress {
+        void report(long bytes, long network, int complete, int count);
+    }
+
+    static File downloadChecked(Context context, long id, String manifestUrl, TransferProgress progress,
                                 Net.Control control, boolean viewkeySource) throws IOException {
         control.checkpoint();
         Manifest remote = fetchManifest(manifestUrl, viewkeySource);
@@ -296,7 +301,9 @@ final class PublicHls {
         }
 
         long total = 0;
-        long done = 0;
+        long network = 0;
+        final int count = playlist.segments.size();
+        progress.report(0, 0, 0, count);
         final StringBuilder local = new StringBuilder("#EXTM3U\n")
                 .append(playlist.init == null ? "#EXT-X-VERSION:3\n" : "#EXT-X-VERSION:7\n")
                 .append("#EXT-X-PLAYLIST-TYPE:VOD\n")
@@ -304,8 +311,9 @@ final class PublicHls {
                 .append("#EXT-X-MEDIA-SEQUENCE:0\n");
         if (playlist.init != null) {
             File init = new File(dir, "init.mp4");
-            downloadSegment(playlist.init, init, control, MAX_TOTAL_BYTES, viewkeySource);
-            total = init.length();
+            downloadSegment(playlist.init, init, control, MAX_TOTAL_BYTES, viewkeySource,
+                    bytes -> progress.report(bytes, bytes, 0, count));
+            total = network = init.length();
             local.append("#EXT-X-MAP:URI=\"init.mp4\"\n");
         }
         for (int i = 0; i < playlist.segments.size(); i++) {
@@ -313,12 +321,15 @@ final class PublicHls {
             final Segment item = playlist.segments.get(i);
             final File segment = new File(dir, String.format(Locale.US, playlist.init == null ? "%04d.ts" : "%04d.m4s", i));
             if (!segment.isFile() || segment.length() <= 0 || (item.span != null && segment.length() != item.span.length)) {
-                downloadSegment(item, segment, control, MAX_TOTAL_BYTES - total, viewkeySource);
+                final long cachedAndReceived = total, received = network;
+                final int complete = i;
+                downloadSegment(item, segment, control, MAX_TOTAL_BYTES - total, viewkeySource,
+                        bytes -> progress.report(cachedAndReceived + bytes, received + bytes, complete, count));
+                network += segment.length();
             }
             total += segment.length();
             if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
-            done += segment.length();
-            progress.onProgress(done, -1);
+            progress.report(total, network, i + 1, count);
             if (item.discontinuity) local.append("#EXT-X-DISCONTINUITY\n");
             local.append("#EXTINF:")
                     .append(String.format(Locale.US, "%.3f", item.duration))
@@ -440,7 +451,8 @@ final class PublicHls {
     }
 
     private static void downloadSegment(Segment item, File target,
-                                        Net.Control control, long remainingBytes, boolean viewkeySource) throws IOException {
+                                        Net.Control control, long remainingBytes, boolean viewkeySource,
+                                        java.util.function.LongConsumer progress) throws IOException {
         final long limit = Math.min(remainingBytes, item.span == null ? MAX_SEGMENT_BYTES : item.span.length);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
@@ -472,6 +484,7 @@ final class PublicHls {
                     }
                     ensureSpace(part, count);
                     out.write(buffer, 0, count);
+                    progress.accept(written);
                 }
             }
             if (item.span != null && written != item.span.length) throw new IOException("Incomplete HLS byte range");
