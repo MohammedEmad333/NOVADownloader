@@ -25,17 +25,20 @@ public final class HlsRemuxService extends Service {
             if (code != RUN) return super.onTransact(code, data, reply, flags);
             data.enforceInterface(TOKEN);
             long id = data.readLong();
-            boolean success = false;
+            String error = null;
             try {
                 PublicHls.remux(HlsRemuxService.this, id,
                         new java.io.File(PublicHls.directory(HlsRemuxService.this, id), "local.m3u8"),
                         () -> {});
-                success = true;
             } catch (IOException | RuntimeException | LinkageError failure) {
-                // Keep remote exceptions and media paths out of the queue.
+                error = "Conversion failed";
+                if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    String detail = failure.toString();
+                    error = detail.substring(0, Math.min(1500, detail.length()));
+                }
             }
             reply.writeNoException();
-            reply.writeInt(success ? 1 : 0);
+            reply.writeString(error);
             return true;
         }
     };
@@ -72,7 +75,8 @@ public final class HlsRemuxService extends Service {
                 request.writeLong(id);
                 if (!remote.transact(RUN, request, result, 0)) throw new IOException("Converter unavailable");
                 result.readException();
-                if (result.readInt() != 1) throw new IOException("Conversion failed");
+                String error = result.readString();
+                if (error != null) throw new IOException(error);
             } finally {
                 request.recycle();
                 result.recycle();
