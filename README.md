@@ -275,8 +275,11 @@ NOVA is a redesigned, native Android media downloader built with Java and NewPip
 
 Experimental Pornhub support accepts individual public viewkey and embed links.
 The page request sends only the age_verified=1 cookie. No account, premium,
-private or password-protected access is supported. NOVA reads up to 768 KiB
-of HTML and offers direct MP4 qualities or, if absent, public HLS VOD.
+private or password-protected access is supported. NOVA reads up to 4 MiB
+of HTML. If no direct MP4 is present, NOVA can read one MP4 quality list
+(up to 256 KiB) from the canonical site's /video/get_media endpoint.
+Only approved HTTPS media hosts are accepted. Public HLS VOD remains
+available as a fallback and queued HLS transfers keep their original format.
 The queue stores the canonical page, height and format and refreshes links
 before transfer and resume. A missing selection fails instead of switching
 formats. MP4 redirects stay on provider or CDN hosts and require an MP4
