@@ -278,12 +278,12 @@ final class PublicHls {
     static File downloadChecked(Context context, long id, String manifestUrl, TransferProgress progress,
                                 Net.Control control, boolean viewkeySource) throws IOException {
         control.checkpoint();
-        Manifest remote = fetchManifest(manifestUrl, viewkeySource);
+        Manifest remote = retryFetch(control, () -> fetchManifest(manifestUrl, viewkeySource));
         final List<PublicVideoLinks.Video> master = variantsOnly(remote.url, remote.text);
         if (!master.isEmpty()) {
             // If an extractor supplied a master manifest directly, choose its highest
             // non-external-audio rendition. Page previews expose individual variants.
-            remote = fetchManifest(master.get(0).url, viewkeySource);
+            remote = retryFetch(control, () -> fetchManifest(master.get(0).url, viewkeySource));
         }
         final Playlist playlist = parseMedia(remote.url, remote.text);
         final File dir = directory(context, id);
@@ -438,6 +438,8 @@ final class PublicHls {
     private static Manifest fetchManifest(String url, boolean viewkeySource) throws IOException {
         final Response response = execute(url, viewkeySource, null);
         try (Response close = response) {
+            if (Net.isTransientHttp(close.code()))
+                throw new TemporaryFailure(close.code(), close.header("Retry-After"));
             if (!close.isSuccessful() || close.body() == null) {
                 throw new IOException("HLS manifest HTTP " + close.code());
             }
@@ -450,15 +452,53 @@ final class PublicHls {
         }
     }
 
+    interface Fetch<T> {
+        T run() throws IOException;
+    }
+
+    static final class TemporaryFailure extends IOException {
+        final long delay;
+
+        TemporaryFailure(int code, String retryAfter) {
+            super("HLS HTTP " + code);
+            delay = Net.retryAfterMillis(retryAfter, System.currentTimeMillis());
+        }
+    }
+
+    static <T> T retryFetch(Net.Control control, Fetch<T> request) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            control.checkpoint();
+            try {
+                return request.run();
+            } catch (TemporaryFailure | java.net.SocketTimeoutException |
+                     java.net.SocketException | java.io.EOFException failure) {
+                if (attempt >= 3 || Thread.currentThread().isInterrupted()) throw failure;
+                Net.retryDelay(control, attempt,
+                        failure instanceof TemporaryFailure ? ((TemporaryFailure) failure).delay : -1);
+            }
+        }
+    }
+
     private static void downloadSegment(Segment item, File target,
                                         Net.Control control, long remainingBytes, boolean viewkeySource,
                                         java.util.function.LongConsumer progress) throws IOException {
+        retryFetch(control, () -> {
+            downloadOnce(item, target, control, remainingBytes, viewkeySource, progress);
+            return null;
+        });
+    }
+
+    private static void downloadOnce(Segment item, File target, Net.Control control,
+                                     long remainingBytes, boolean viewkeySource,
+                                     java.util.function.LongConsumer progress) throws IOException {
         final long limit = Math.min(remainingBytes, item.span == null ? MAX_SEGMENT_BYTES : item.span.length);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
             throw new IOException("Cannot reset incomplete HLS segment");
         }
         try (Response response = execute(item.url, viewkeySource, item.span)) {
+            if (Net.isTransientHttp(response.code()))
+                throw new TemporaryFailure(response.code(), response.header("Retry-After"));
             if (item.span != null) item.span.verify(response.code(), response.header("Content-Range"));
             else if (response.code() == 206) throw new IOException("Unexpected partial HLS segment");
             if (!response.isSuccessful() || response.body() == null) {
