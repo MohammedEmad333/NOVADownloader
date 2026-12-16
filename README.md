@@ -6,7 +6,7 @@
 - A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.8 (code 45) is the proposed build with public HLS transfer progress. The signed v2.7.7 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.9 (code 46) adds recovery for public HLS downloads. Each playlist, initialization file and media segment gets up to three attempts for transient HTTP errors, socket failures, timeouts or EOF exceptions. Retries respect bounded Retry-After delays and pause or cancel requests during backoff. A failed segment restarts from scratch while completed segments remain cached. The signed v2.7.7 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
