@@ -6,7 +6,7 @@
 - A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.3 (code 40) is the proposed hardening candidate. The earlier signed v2.7.2 draft remains associated with its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.11 (code 48) downloads up to three public HLS segments concurrently and restores completed playlists for MP4 conversion. Version 2.7.10 checks direct MP4 availability before choosing HLS. Version 2.7.9 added recovery for public HLS downloads. Each playlist, initialization file and media segment gets up to three attempts for transient HTTP errors, socket failures, timeouts or EOF exceptions. Retries respect bounded Retry-After delays and pause or cancel requests during backoff. A failed segment restarts from scratch while completed segments remain cached. The signed v2.7.9 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
@@ -75,9 +75,11 @@ files as usual.
 - Download only unencrypted, completed HLS VOD playlists using bounded segment
   requests. Segments are stored in app-private cache and remuxed locally; FFmpeg
   receives only local files, never remote URLs.
+- Public HLS progress counts completed segments. Bytes include partial and cached data. Speed excludes cached data. After 15 seconds without progress, the transfer screen shows “Waiting for data”. Conversion and saving follow the transfer stage.
+- Public HLS accepts clear MPEG-TS and single-map fragmented MP4. NOVA preserves discontinuities and validates HTTP 206 ranges before caching each requested slice.
 - Existing queue, pause/resume, Wi-Fi-only, storage checks and MediaStore
   publishing are reused. HLS tasks re-resolve extractor manifests when resumed.
-- Unsupported: live HLS, AES/key-encrypted HLS, byte-range/fMP4 HLS, DASH,
+- Unsupported: live HLS, AES/key-encrypted HLS, changing initialization maps, DASH,
   DRM, login-only pages, JavaScript-only players and protected streams. These
   require a supported extractor adapter or a different safe implementation.
 - Public-page inspection is bounded, HTTPS-only for HLS, rejects local/private
@@ -273,6 +275,26 @@ These milestones are **planned**, not implemented or production approved.
 
 NOVA is a redesigned, native Android media downloader built with Java and NewPipeExtractor.
 
+Experimental Pornhub support accepts individual public viewkey and embed links.
+The page request sends only the age_verified=1 cookie. No account, premium,
+private or password-protected access is supported. NOVA reads up to 4 MiB
+of HTML. NOVA can read one MP4 quality list (up to 256 KiB) from the canonical
+site's /video/get_media endpoint even when the format label is absent.
+Scheme-relative links resolve to HTTPS. When both formats are available,
+discovery checks the highest MP4 candidate with one HEAD request (8 second
+timeout). If it fails, NOVA offers HLS. HTTP 405 and 501 leave MP4 available
+for servers without HEAD support. MP4 requests send the site root as referrer.
+An existing queued selection skips this probe and keeps its format.
+Only approved HTTPS media hosts are accepted. Public HLS VOD remains
+available as a fallback and queued HLS transfers keep their original format.
+For viewkey HLS, NOVA sends the site origin and root referrer to approved media hosts only. Each redirect and segment is checked separately. These headers omit the video identifier and cookies.
+The queue stores the canonical page, height and format and refreshes links
+before transfer and resume. A missing selection fails instead of switching
+formats. MP4 redirects stay on provider or CDN hosts and require an MP4
+or binary response type. Missing metadata, indirect quality APIs and restrictions
+may prevent playback or download. Verify preview, pause, restart, resume and
+HLS output on a device with authorized public media before release.
+
 Supported input includes YouTube, SoundCloud, and public Spotify links. Spotify support
 uses public track/album/playlist metadata to find a matching YouTube source; it does **not**
 extract or bypass Spotify audio streams.
@@ -426,14 +448,18 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
   process a **finite, unencrypted MPEG-TS HLS** playlist available on
   `video.twimg.com`; it caches segments locally, then remuxes them to MP4
   without giving FFmpeg network access.
-- Segment cache survives pauses and restarts when the playlist fingerprint
+- After all public HLS segments arrive, NOVA saves a conversion checkpoint.
+  Resume checks the local playlist and file lengths before requesting fresh links.
+  MP4 assembly runs in a private worker process. If it stops, Resume retries
+  assembly when the checkpoint is intact. Cancel deletes the cached files.
+  Earlier versions did not save this checkpoint.
+- Partial segment cache survives pauses and restarts when the playlist fingerprint
   remains unchanged. A changed playlist resets the segment cache rather
   than appending bytes from a different source.
 - Protection: HTTPS and CDN hostname allowlist, no redirects to other hosts,
   bounded metadata and manifest sizes, maximum 512 segments, 64 MiB per
   segment and 1 GiB total. The playlist must be finite with ENDLIST.
-- Unsupported formats (DRM/encryption, live or gapped HLS, byte-ranged,
-  discontinuous or fragmented-MP4 streams) fail with a clear error.
+- Unsupported formats (DRM/encryption, live or gapped HLS, changing maps) fail with a clear error.
   No login cookies, private/protected posts or paywall bypass.
 - MP4 downloads still use their normal resumable ranged requests.
   HLS resumes **between complete segments**; conversion may not pause

@@ -144,6 +144,7 @@ final class PublicUrls {
             final String host = url.getHost().toLowerCase(Locale.ROOT);
             switch (host) {
                 case "youtube.com": case "www.youtube.com": case "m.youtube.com": case "youtu.be":
+                case "pornhub.com": case "www.pornhub.com": case "m.pornhub.com":
                 case "x.com": case "www.x.com": case "twitter.com": case "www.twitter.com":
                 case "mobile.twitter.com": case "open.spotify.com": case "spotify.link":
                 case "soundcloud.com": case "www.soundcloud.com": case "on.soundcloud.com":

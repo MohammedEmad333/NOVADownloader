@@ -21,6 +21,17 @@ final class LinkParser {
         if (MegaPublicFile.isMegaUrl(trimmed)) {
             return MegaPublicFile.normalizeShareUrl(trimmed);
         }
+        final Matcher videos = URL_IN_TEXT.matcher(value);
+        while (videos.find()) {
+            final String link = PublicUrls.upgradeKnownShare(trimTrailingPunctuation(videos.group()));
+            if (Pornhub.owns(link)) {
+                try {
+                    return Pornhub.pageUrlFor(link);
+                } catch (java.io.IOException invalid) {
+                    // Continue looking for a supported share.
+                }
+            }
+        }
         if (isSupportedMediaLink(trimmed)) return trimmed;
 
         final Matcher matcher = URL_IN_TEXT.matcher(value);
@@ -56,6 +67,7 @@ final class LinkParser {
                 return false;
             }
         }
+        if (Pornhub.owns(value)) return Pornhub.isPornhubUrl(value);
         if (Spotify.isSpotifyUrl(value) || TwitterVideo.isPostUrl(value)) return true;
         try {
             if (ServiceList.YouTube.getLinkTypeByUrl(value) != StreamingService.LinkType.NONE) {

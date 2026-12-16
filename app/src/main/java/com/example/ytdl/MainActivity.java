@@ -864,6 +864,14 @@ public class MainActivity extends Activity {
                     return;
                 }
 
+                if (Pornhub.owns(input)) {
+                    final Pornhub.Video video = Pornhub.fetch(input);
+                    main.post(() -> {
+                        if (searchLoadGate.isCurrent(generation)) showPornhubVideo(video);
+                    });
+                    return;
+                }
+
                 if (TwitterVideo.isPostUrl(input)) {
                     final TwitterVideo.Post post = TwitterVideo.fetch(input);
                     main.post(() -> {
@@ -1332,6 +1340,24 @@ public class MainActivity extends Activity {
         formatAdapter.notifyDataSetChanged();
     }
 
+    private void showPornhubVideo(final Pornhub.Video video) {
+        resetFetch();
+        pageUrl = video.pageUrl;
+        videoTitle = video.title;
+        status.setText(tr("Pornhub public video", "فيديو عام من Pornhub")
+                + "\n" + videoTitle + "\n" + video.qualities.size()
+                + tr(" quality option(s) · choose below", " خيار جودة · اختر أدناه"));
+        for (Pornhub.Quality q : video.qualities) {
+            // Keep only the stable selection in the preview and queue.
+            options.add(new Option(q.label, q.progressive
+                    ? tr("Progressive MP4", "ملف MP4 مباشر")
+                    : tr("HLS conversion", "تحويل HLS"),
+                    DownloadService.Spec.muxed(q.height, q.label),
+                    q.queueUrl(pageUrl), null, "mp4", "video/mp4", null, false));
+        }
+        formatAdapter.notifyDataSetChanged();
+    }
+
     private void showTwitterPost(final TwitterVideo.Post post) {
         resetFetch();
         pageUrl = post.canonicalUrl;
@@ -1634,12 +1660,15 @@ public class MainActivity extends Activity {
         }
         final Integer clip = twitterClips.get(option);
         final String chosenQuality = clip == null ? null : twitterQuality.get(option);
-        final String taskUrl = clip == null ? pageUrl
+        final boolean publicViewkey = Pornhub.isPornhubUrl(pageUrl);
+        final String taskUrl = publicViewkey ? option.videoUrl : clip == null ? pageUrl
                 : TwitterVideo.pageUrlFor(pageUrl, clip, chosenQuality);
         final String taskTitle = clip == null ? videoTitle
                 : Streams.sanitize(videoTitle + " - Video " + (clip + 1));
         final DownloadService.Task task = new DownloadService.Task(taskUrl, taskTitle, spec);
-        task.preResolve(option.videoUrl, audioUrl, option.extension, option.mimeType);
+        if (!publicViewkey) {
+            task.preResolve(option.videoUrl, audioUrl, option.extension, option.mimeType);
+        }
         final boolean added = DownloadService.enqueue(this, task);
         Toast.makeText(this, added ? "Queued" : "Already in queue",
                 Toast.LENGTH_SHORT).show();
@@ -1751,7 +1780,7 @@ public class MainActivity extends Activity {
 
             final TextView meta = Ui.sans(MainActivity.this, 12, Ui.MUTED);
             meta.setText(metaLine(task));
-            meta.setMaxLines(2);
+            meta.setMaxLines(task.hlsActivity > 0 ? 3 : 2);
             final LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
             metaParams.topMargin = Ui.dp(MainActivity.this, 8);
             metaParams.bottomMargin = Ui.dp(MainActivity.this, 12);
@@ -2003,7 +2032,9 @@ public class MainActivity extends Activity {
     private static String metaLine(final DownloadService.Task task) {
         final StringBuilder s = new StringBuilder(task.formatLabel()).append("  ")
                 .append(task.state.label.toUpperCase(Locale.US));
-        if (task.state.transferring() && task.total > 0) {
+        if (task.state == DownloadService.State.VIDEO && task.hlsActivity > 0) {
+            s.append("\n").append(task.hlsStatus(android.os.SystemClock.elapsedRealtime()));
+        } else if (task.state.transferring() && task.total > 0) {
             s.append("  ").append(Ui.bytes(task.done)).append(" / ").append(Ui.bytes(task.total));
             if (task.bytesPerSecond > 0) {
                 s.append("  ").append(Ui.bytes(task.bytesPerSecond)).append("/s");

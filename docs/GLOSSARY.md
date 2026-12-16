@@ -13,6 +13,9 @@
 | Download queue | The persisted tasks and states NOVA uses to schedule and recover downloads. |
 | Draft release | A GitHub Release visible to maintainers before publication. |
 | Foreground service | Android service that performs user-visible work with a notification and platform lifecycle rules. |
+| fMP4 | Fragmented MP4. An initialization section describes the tracks used by the media fragments. |
+| HEAD | HTTP method for checking response headers without downloading a media body. A successful HEAD does not guarantee a complete download. |
+| HLS conversion checkpoint | Queue digest of a completed local playlist and ordered segment lengths, checked before retrying MP4 assembly. |
 | HLS | HTTP Live Streaming. NOVA accepts limited forms of completed, unencrypted video-on-demand playlists. |
 | Instrumentation test | A test running against an installed Android app on an emulator or device. |
 | Manifest | An HLS playlist that lists variants or segments. In Android context, the application manifest declares app components, permissions and policy. |
@@ -32,3 +35,4 @@
 | Storage reserve | Free-space margin NOVA preserves on the volume it writes to. MediaStore publication holds 32 MiB in addition to the remaining output bytes. |
 | SurfaceView | Android view with a separate rendering surface. VideoView uses it to show decoded frames behind the app window. |
 | URL validation | Checks scheme, authority, credentials, port, destination and provider rules before requesting remote data. |
+| Viewkey | Identifier for one public Pornhub video. NOVA combines its canonical page with a media format and height selection (h0 for unspecified height) to refresh temporary stream links. |
