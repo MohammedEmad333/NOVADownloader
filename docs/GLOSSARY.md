@@ -12,6 +12,7 @@
 | Download queue | The persisted tasks and states NOVA uses to schedule and recover downloads. |
 | Draft release | A GitHub Release visible to maintainers before publication. |
 | Foreground service | Android service that performs user-visible work with a notification and platform lifecycle rules. |
+| fMP4 | Fragmented MP4. An initialization section describes the tracks used by the media fragments. |
 | HLS | HTTP Live Streaming. NOVA accepts limited forms of completed, unencrypted video-on-demand playlists. |
 | Instrumentation test | A test running against an installed Android app on an emulator or device. |
 | Manifest | An HLS playlist that lists variants or segments. In Android context, the application manifest declares app components, permissions and policy. |

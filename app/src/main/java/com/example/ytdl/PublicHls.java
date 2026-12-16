@@ -28,8 +28,8 @@ import okhttp3.Response;
 /**
  * Bounded public HLS VOD support for ordinary video pages and supported extractors.
  *
- * Only unencrypted, non-live MPEG-TS playlists are accepted. No key URI, DRM,
- * byte-range, fMP4 init map, or FFmpeg network protocol is ever followed.
+ * Only completed clear MPEG-TS or single-map fMP4 VOD is accepted.
+ * No key URI or remote FFmpeg protocol is followed.
  * Remote bytes are fetched by OkHttp with public-address DNS validation, then
  * FFmpeg sees only the completed local playlist and local segment files.
  */
@@ -44,11 +44,45 @@ final class PublicHls {
 
     private static final OkHttpClient HTTP = Net.NO_REDIRECT_HTTP;
 
+    static final class Span {
+        final long start, length, end;
+        Span(String spec, long next) throws IOException {
+            if (!spec.matches("[0-9]{1,19}(@[0-9]{1,19})?")) throw new IOException("Invalid HLS byte range");
+            String[] parts = spec.split("@");
+            try {
+                length = Long.parseLong(parts[0]);
+                start = parts.length == 2 ? Long.parseLong(parts[1]) : next;
+                if (start < 0 || length < 1 || length > MAX_SEGMENT_BYTES || start > Long.MAX_VALUE - length)
+                    throw new IOException("Invalid HLS byte range bounds");
+                end = start + length - 1;
+            } catch (NumberFormatException e) {
+                throw new IOException("HLS byte range overflow");
+            }
+        }
+
+        void verify(int code, String value) throws IOException {
+            String prefix = "bytes " + start + "-" + end + "/";
+            if (code != 206 || value == null || !value.startsWith(prefix))
+                throw new IOException("HLS byte range response mismatch");
+            String size = value.substring(prefix.length());
+            if ("*".equals(size)) return;
+            try {
+                if (Long.parseLong(size) <= end) throw new IOException("Invalid HLS resource size");
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid HLS resource size");
+            }
+        }
+    }
+
     static final class Segment {
         final String url;
         final double duration;
 
-        Segment(String url, double duration) {
+        final Span span;
+        final boolean discontinuity;
+        Segment(String url, double duration, Span span, boolean discontinuity) {
+            this.span = span;
+            this.discontinuity = discontinuity;
             this.url = url;
             this.duration = duration;
         }
@@ -60,8 +94,10 @@ final class PublicHls {
         final String fingerprint;
         final int targetDuration;
 
+        final Segment init;
         Playlist(String url, List<Segment> segments, String fingerprint,
-                 int targetDuration) {
+                 int targetDuration, Segment init) {
+            this.init = init;
             this.url = url;
             this.segments = Collections.unmodifiableList(new ArrayList<>(segments));
             this.fingerprint = fingerprint;
@@ -143,21 +179,37 @@ final class PublicHls {
         final String[] lines = raw.replace("\r", "").split("\n");
         double pendingDuration = -1;
         double totalDuration = 0;
+        Segment init = null;
+        String range = null;
+        boolean boundary = false;
         boolean ended = false;
         for (String original : lines) {
             final String line = original.trim();
             if (line.isEmpty()) continue;
-            if (line.startsWith("#EXT-X-KEY")
-                    || line.startsWith("#EXT-X-SESSION-KEY")
-                    || line.startsWith("#EXT-X-MAP")
-                    || line.startsWith("#EXT-X-BYTERANGE")
-                    || line.startsWith("#EXT-X-DISCONTINUITY")
-                    || line.startsWith("#EXT-X-I-FRAMES-ONLY")
-                    || line.startsWith("#EXT-X-PART")
-                    || line.startsWith("#EXT-X-GAP")
-                    || line.startsWith("#EXT-X-DATERANGE")) {
-                throw new IOException("Encrypted, ranged or fragmented HLS is not supported");
+            if (line.equals("#EXT-X-KEY:METHOD=NONE")) continue;
+            if (line.startsWith("#EXT-X-KEY") || line.startsWith("#EXT-X-SESSION-KEY"))
+                throw new IOException("Encrypted HLS is not supported");
+            if (line.startsWith("#EXT-X-MAP:")) {
+                if (init != null || !segments.isEmpty()) throw new IOException("Changing HLS initialization maps are unsupported");
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                        "#EXT-X-MAP:URI=\"([^\"]+)\"(?:,BYTERANGE=\"([0-9@]+)\")?").matcher(line);
+                if (!m.matches()) throw new IOException("Unsupported HLS initialization map");
+                init = new Segment(resolve(safe, m.group(1)), 0,
+                        m.group(2) == null ? null : new Span(m.group(2), 0), false);
+                continue;
             }
+            if (line.startsWith("#EXT-X-BYTERANGE:")) {
+                if (range != null) throw new IOException("Duplicate HLS byte range");
+                range = line.substring("#EXT-X-BYTERANGE:".length());
+                continue;
+            }
+            if (line.equals("#EXT-X-DISCONTINUITY")) {
+                boundary = true;
+                continue;
+            }
+            if (line.startsWith("#EXT-X-I-FRAMES-ONLY") || line.startsWith("#EXT-X-PART")
+                    || line.startsWith("#EXT-X-GAP"))
+                throw new IOException("Partial, gapped or I-frame-only HLS is unsupported");
             if (line.startsWith("#EXT-X-STREAM-INF")) {
                 throw new IOException("Expected an HLS media playlist, received a master");
             }
@@ -190,7 +242,13 @@ final class PublicHls {
                 if (isManifestUrl(segment)) {
                     throw new IOException("Nested HLS manifest found in media playlist");
                 }
-                segments.add(new Segment(segment, pendingDuration));
+                Segment previous = segments.isEmpty() ? null : segments.get(segments.size() - 1);
+                long next = previous != null && previous.span != null && previous.url.equals(segment)
+                        ? previous.span.end + 1 : -1;
+                segments.add(new Segment(segment, pendingDuration,
+                        range == null ? null : new Span(range, next), boundary));
+                range = null;
+                boundary = false;
                 totalDuration += pendingDuration;
                 pendingDuration = -1;
                 if (segments.size() > MAX_SEGMENTS
@@ -199,12 +257,12 @@ final class PublicHls {
                 }
             }
         }
-        if (!ended || pendingDuration > 0 || segments.isEmpty()) {
+        if (!ended || range != null || pendingDuration > 0 || segments.isEmpty()) {
             throw new IOException("Incomplete HLS VOD playlist");
         }
         final int target = Math.max(1, (int) Math.ceil(
                 segments.stream().mapToDouble(x -> x.duration).max().orElse(1)));
-        return new Playlist(safe, segments, sha256(safe + "\n" + raw), target);
+        return new Playlist(safe, segments, sha256(safe + "\n" + raw), target, init);
     }
 
     static File download(Context context, long id, String manifestUrl,
@@ -240,21 +298,28 @@ final class PublicHls {
         long total = 0;
         long done = 0;
         final StringBuilder local = new StringBuilder("#EXTM3U\n")
-                .append("#EXT-X-VERSION:3\n")
+                .append(playlist.init == null ? "#EXT-X-VERSION:3\n" : "#EXT-X-VERSION:7\n")
                 .append("#EXT-X-PLAYLIST-TYPE:VOD\n")
                 .append("#EXT-X-TARGETDURATION:").append(playlist.targetDuration).append('\n')
                 .append("#EXT-X-MEDIA-SEQUENCE:0\n");
+        if (playlist.init != null) {
+            File init = new File(dir, "init.mp4");
+            downloadSegment(playlist.init, init, control, MAX_TOTAL_BYTES, viewkeySource);
+            total = init.length();
+            local.append("#EXT-X-MAP:URI=\"init.mp4\"\n");
+        }
         for (int i = 0; i < playlist.segments.size(); i++) {
             control.checkpoint();
             final Segment item = playlist.segments.get(i);
-            final File segment = new File(dir, String.format(Locale.US, "%04d.ts", i));
-            if (!segment.isFile() || segment.length() <= 0) {
-                downloadSegment(item.url, segment, control, MAX_TOTAL_BYTES - total, viewkeySource);
+            final File segment = new File(dir, String.format(Locale.US, playlist.init == null ? "%04d.ts" : "%04d.m4s", i));
+            if (!segment.isFile() || segment.length() <= 0 || (item.span != null && segment.length() != item.span.length)) {
+                downloadSegment(item, segment, control, MAX_TOTAL_BYTES - total, viewkeySource);
             }
             total += segment.length();
             if (segment.length() > MAX_SEGMENT_BYTES || total > MAX_TOTAL_BYTES) throw new IOException("HLS video exceeds size limit");
             done += segment.length();
             progress.onProgress(done, -1);
+            if (item.discontinuity) local.append("#EXT-X-DISCONTINUITY\n");
             local.append("#EXTINF:")
                     .append(String.format(Locale.US, "%.3f", item.duration))
                     .append(",\n").append(segment.getName()).append('\n');
@@ -278,7 +343,7 @@ final class PublicHls {
         final File[] segments = dir.listFiles();
         if (segments != null) {
             for (File segment : segments) {
-                if (segment.isFile() && segment.getName().endsWith(".ts")) {
+                if (segment.isFile() && segment.getName().matches("[0-9]+[.](ts|m4s)|init[.]mp4")) {
                     cachedBytes += segment.length();
                 }
             }
@@ -360,7 +425,7 @@ final class PublicHls {
     }
 
     private static Manifest fetchManifest(String url, boolean viewkeySource) throws IOException {
-        final Response response = execute(url, viewkeySource);
+        final Response response = execute(url, viewkeySource, null);
         try (Response close = response) {
             if (!close.isSuccessful() || close.body() == null) {
                 throw new IOException("HLS manifest HTTP " + close.code());
@@ -374,14 +439,16 @@ final class PublicHls {
         }
     }
 
-    private static void downloadSegment(String url, File target,
+    private static void downloadSegment(Segment item, File target,
                                         Net.Control control, long remainingBytes, boolean viewkeySource) throws IOException {
-        final long limit = Math.min(remainingBytes, MAX_SEGMENT_BYTES);
+        final long limit = Math.min(remainingBytes, item.span == null ? MAX_SEGMENT_BYTES : item.span.length);
         final File part = new File(target.getParentFile(), target.getName() + ".tmp");
         if (part.exists() && !part.delete()) {
             throw new IOException("Cannot reset incomplete HLS segment");
         }
-        try (Response response = execute(url, viewkeySource)) {
+        try (Response response = execute(item.url, viewkeySource, item.span)) {
+            if (item.span != null) item.span.verify(response.code(), response.header("Content-Range"));
+            else if (response.code() == 206) throw new IOException("Unexpected partial HLS segment");
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("HLS segment HTTP " + response.code());
             }
@@ -407,6 +474,7 @@ final class PublicHls {
                     out.write(buffer, 0, count);
                 }
             }
+            if (item.span != null && written != item.span.length) throw new IOException("Incomplete HLS byte range");
             if (written == 0) throw new IOException("Empty HLS segment");
             if (target.exists() && !target.delete()) {
                 throw new IOException("Cannot replace HLS segment");
@@ -431,10 +499,11 @@ final class PublicHls {
         return request.build();
     }
 
-    private static Response execute(String url, boolean viewkeySource) throws IOException {
+    private static Response execute(String url, boolean viewkeySource, Span span) throws IOException {
         String current = safeUrl(url);
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-            final Request request = mediaRequest(current, viewkeySource);
+            Request request = mediaRequest(current, viewkeySource);
+            if (span != null) request = request.newBuilder().header("Range", "bytes=" + span.start + "-" + span.end).build();
             final Response response = HTTP.newCall(request).execute();
             final int code = response.code();
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
