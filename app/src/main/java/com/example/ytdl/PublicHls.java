@@ -427,17 +427,39 @@ final class PublicHls {
         if (output.exists() && !output.delete()) {
             throw new IOException("Cannot replace previous HLS output");
         }
-        // FFmpeg only receives local files. It cannot make remote network requests.
-        final String command = "-y -nostdin -nostats -loglevel error -protocol_whitelist file -allowed_extensions ALL -i "
-                + quote(manifest.getAbsolutePath())
-                + " -map 0:v:0 -map 0:a:0? -c copy -movflags +faststart "
-                + quote(output.getAbsolutePath());
-        final FFmpegSession session = FFmpegKit.execute(command);
-        control.checkpoint();
-        if (!ReturnCode.isSuccess(session.getReturnCode())
-                || !output.isFile() || output.length() == 0) {
-            output.delete();
-            throw new IOException("Could not remux public HLS video");
+        // Work only from the generated local playlist. A continuous TS stream
+        // can be fed to the MPEG-TS demuxer without reopening an HLS playlist.
+        File joined = new File(dir, "joined.tmp");
+        try {
+            String list = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8);
+            boolean continuous = !list.contains("#EXT-X-MAP") && !list.contains("#EXT-X-DISCONTINUITY");
+            String input = "-allowed_extensions ALL -i " + quote(manifest.getAbsolutePath());
+            if (continuous && dir.getUsableSpace() > 2 * cachedBytes + STORAGE_RESERVE_BYTES) {
+                if (checkpoint(manifest) == null) throw new IOException("Incomplete HLS cache");
+                try (FileOutputStream stream = new FileOutputStream(joined)) {
+                    for (String line : list.split("\\n")) {
+                        if (line.startsWith("#")) continue;
+                        if (!line.matches("[0-9]{4}[.]ts")) throw new IOException("Invalid local segment");
+                        Files.copy(new File(dir, line).toPath(), stream);
+                    }
+                }
+                input = "-f mpegts -i " + quote(joined.getAbsolutePath());
+            }
+            String command = "-y -nostdin -nostats -loglevel error -protocol_whitelist file "
+                    + input + " -map 0:v:0 -map 0:a:0? -c copy -movflags +faststart "
+                    + quote(output.getAbsolutePath());
+            FFmpegSession session = FFmpegKit.execute(command);
+            control.checkpoint();
+            if (!ReturnCode.isSuccess(session.getReturnCode())
+                    || !output.isFile() || output.length() == 0) {
+                output.delete();
+                String detail = (context.getApplicationInfo().flags
+                        & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                        ? session.getAllLogsAsString() : "";
+                throw new IOException("Could not remux public HLS video " + detail);
+            }
+        } finally {
+            joined.delete();
         }
         return output;
     }
