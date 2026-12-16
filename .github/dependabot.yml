@@ -8,3 +8,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # OkHttp 5 needs compileSdk 37 and AGP 9. Upgrade it together with the
+      # rest of the toolchain instead of as a standalone Dependabot bump.
+      - dependency-name: "com.squareup.okhttp3:*"
+        update-types: ["version-update:semver-major"]
