@@ -6,7 +6,7 @@
 - A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.6 (code 43) is the proposed build with site origin headers for viewkey HLS downloads. The signed v2.7.5 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.7 (code 44) is the proposed build with extended clear HLS VOD support. The signed v2.7.6 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
@@ -75,9 +75,10 @@ files as usual.
 - Download only unencrypted, completed HLS VOD playlists using bounded segment
   requests. Segments are stored in app-private cache and remuxed locally; FFmpeg
   receives only local files, never remote URLs.
+- Public HLS accepts clear MPEG-TS and single-map fragmented MP4. NOVA preserves discontinuities and validates HTTP 206 ranges before caching each requested slice.
 - Existing queue, pause/resume, Wi-Fi-only, storage checks and MediaStore
   publishing are reused. HLS tasks re-resolve extractor manifests when resumed.
-- Unsupported: live HLS, AES/key-encrypted HLS, byte-range/fMP4 HLS, DASH,
+- Unsupported: live HLS, AES/key-encrypted HLS, changing initialization maps, DASH,
   DRM, login-only pages, JavaScript-only players and protected streams. These
   require a supported extractor adapter or a different safe implementation.
 - Public-page inspection is bounded, HTTPS-only for HLS, rejects local/private
@@ -447,8 +448,7 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
 - Protection: HTTPS and CDN hostname allowlist, no redirects to other hosts,
   bounded metadata and manifest sizes, maximum 512 segments, 64 MiB per
   segment and 1 GiB total. The playlist must be finite with ENDLIST.
-- Unsupported formats (DRM/encryption, live or gapped HLS, byte-ranged,
-  discontinuous or fragmented-MP4 streams) fail with a clear error.
+- Unsupported formats (DRM/encryption, live or gapped HLS, changing maps) fail with a clear error.
   No login cookies, private/protected posts or paywall bypass.
 - MP4 downloads still use their normal resumable ranged requests.
   HLS resumes **between complete segments**; conversion may not pause
