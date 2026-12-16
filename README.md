@@ -6,7 +6,7 @@
 - A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.9 (code 46) adds recovery for public HLS downloads. Each playlist, initialization file and media segment gets up to three attempts for transient HTTP errors, socket failures, timeouts or EOF exceptions. Retries respect bounded Retry-After delays and pause or cancel requests during backoff. A failed segment restarts from scratch while completed segments remain cached. The signed v2.7.7 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.10 (code 47) checks direct MP4 availability before choosing HLS. Version 2.7.9 added recovery for public HLS downloads. Each playlist, initialization file and media segment gets up to three attempts for transient HTTP errors, socket failures, timeouts or EOF exceptions. Retries respect bounded Retry-After delays and pause or cancel requests during backoff. A failed segment restarts from scratch while completed segments remain cached. The signed v2.7.9 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
@@ -278,8 +278,13 @@ NOVA is a redesigned, native Android media downloader built with Java and NewPip
 Experimental Pornhub support accepts individual public viewkey and embed links.
 The page request sends only the age_verified=1 cookie. No account, premium,
 private or password-protected access is supported. NOVA reads up to 4 MiB
-of HTML. If no direct MP4 is present, NOVA can read one MP4 quality list
-(up to 256 KiB) from the canonical site's /video/get_media endpoint.
+of HTML. NOVA can read one MP4 quality list (up to 256 KiB) from the canonical
+site's /video/get_media endpoint even when the format label is absent.
+Scheme-relative links resolve to HTTPS. When both formats are available,
+discovery checks the highest MP4 candidate with one HEAD request (8 second
+timeout). If it fails, NOVA offers HLS. HTTP 405 and 501 leave MP4 available
+for servers without HEAD support. MP4 requests send the site root as referrer.
+An existing queued selection skips this probe and keeps its format.
 Only approved HTTPS media hosts are accepted. Public HLS VOD remains
 available as a fallback and queued HLS transfers keep their original format.
 For viewkey HLS, NOVA sends the site origin and root referrer to approved media hosts only. Each redirect and segment is checked separately. These headers omit the video identifier and cookies.
