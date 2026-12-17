@@ -288,14 +288,45 @@ public class DownloadService extends Service {
         volatile String hlsCheckpoint;
         long hlsSavedAt;
         volatile String interruptedStage;
+        private int previousPid;
+        private long previousSave;
+        private String exitHint;
+
+        static String describeExit(int reason) {
+            switch (reason) {
+                case android.app.ApplicationExitInfo.REASON_LOW_MEMORY: return "Low memory";
+                case android.app.ApplicationExitInfo.REASON_CRASH: return "App crash";
+                case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE: return "Native crash";
+                case android.app.ApplicationExitInfo.REASON_ANR: return "App unresponsive";
+                case android.app.ApplicationExitInfo.REASON_USER_REQUESTED: return "Stopped by user or system";
+                default: return null;
+            }
+        }
+
+        void readExitHint(Context context) {
+            if (Build.VERSION.SDK_INT < 30 || previousPid <= 0 || previousSave <= 0) return;
+            try {
+                android.app.ActivityManager manager = context.getSystemService(android.app.ActivityManager.class);
+                if (manager == null) return;
+                for (android.app.ApplicationExitInfo info :
+                        manager.getHistoricalProcessExitReasons(null, previousPid, 1)) {
+                    if (info.getTimestamp() >= previousSave && info.getPid() == previousPid
+                            && context.getPackageName().equals(info.getProcessName()))
+                        exitHint = describeExit(info.getReason());
+                }
+            } catch (RuntimeException unavailable) {
+                // Exit history is optional. Never block queue recovery on it.
+            }
+        }
 
         String recoveryDetail() {
             if (state != State.PAUSED) return null;
+            String prefix = exitHint == null ? "" : exitHint + " · ";
             if (completedOutput != null && completedOutput.source == PublicationSource.PUBLIC_HLS)
-                return "Saving interrupted · Resume checks the MP4";
-            if (hlsCheckpoint != null) return "Resume checks saved segments before MP4 conversion";
-            if (hlsCount > 0) return hlsCompleted + "/" + hlsCount + " segments at last save";
-            return interruptedStage;
+                return prefix + "Saving interrupted · Resume checks the MP4";
+            if (hlsCheckpoint != null) return prefix + "Resume checks saved segments before MP4 conversion";
+            if (hlsCount > 0) return prefix + hlsCompleted + "/" + hlsCount + " segments at last save";
+            return interruptedStage == null ? null : prefix + interruptedStage;
         }
         volatile int hlsCompleted, hlsCount;
         volatile long hlsActivity;
@@ -358,6 +389,11 @@ public class DownloadService extends Service {
             o.put("expectedAudioBytes", expectedAudioBytes);
             final CompletedOutput completed = completedOutput;
             if (completed != null) o.put("completedOutput", completed.toJson());
+            if (state.active()) {
+                o.put("workerPid", android.os.Process.myPid());
+                o.put("workerSavedAt", System.currentTimeMillis());
+            }
+            o.putOpt("exitHint", exitHint);
             o.putOpt("interruptedStage", interruptedStage);
             o.put("state", state.name());
             o.putOpt("hlsCheckpoint", hlsCheckpoint);
@@ -395,6 +431,12 @@ public class DownloadService extends Service {
             // is exactly the pause invariant, so a killed transfer and a paused one are the
             // same situation and restore identically. Crash recovery comes free.
             t.state = saved.active() ? State.PAUSED : saved;
+            if (saved.active()) {
+                t.previousPid = o.optInt("workerPid", 0);
+                t.previousSave = o.optLong("workerSavedAt", 0);
+            } else {
+                t.exitHint = o.optString("exitHint", null);
+            }
             t.interruptedStage = saved.active() ? "Interrupted during " + saved.label
                     : o.optString("interruptedStage", null);
             return t;
@@ -520,6 +562,7 @@ public class DownloadService extends Service {
                 final String contents = new QueueFileStore(
                         new File(context.getFilesDir(), QUEUE_FILE)).read();
                 final RestoredQueue restored = decodeQueue(new JSONArray(contents));
+                for (Task item : restored.tasks) item.readExitHint(context);
                 synchronized (TASKS) {
                     TASKS.clear();
                     TASKS.addAll(restored.tasks);
@@ -797,6 +840,7 @@ public class DownloadService extends Service {
         if (task == null || task.state.finished()) return false;
         if (task.state == State.PAUSED) {
             task.pauseRequested = false;
+            task.exitHint = null;
             task.state = State.QUEUED;
             return true;
         }
