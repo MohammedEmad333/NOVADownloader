@@ -1782,7 +1782,7 @@ public class MainActivity extends Activity {
 
             final TextView meta = Ui.sans(MainActivity.this, 12, Ui.MUTED);
             meta.setText(metaLine(task));
-            meta.setMaxLines(task.hlsActivity > 0 ? 3 : 2);
+            meta.setMaxLines(task.error != null || task.recoveryDetail() != null ? 4 : 3);
             final LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
             metaParams.topMargin = Ui.dp(MainActivity.this, 8);
             metaParams.bottomMargin = Ui.dp(MainActivity.this, 12);
@@ -1805,7 +1805,7 @@ public class MainActivity extends Activity {
 
     private View progressRule(final DownloadService.Task task) {
         final int percent = Math.max(0, Math.min(100,
-                task.state == DownloadService.State.DONE ? 100 : task.percent()));
+                task.displayedPercent()));
         final android.widget.ProgressBar bar =
                 new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
@@ -2073,6 +2073,8 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        String recovery = task.recoveryDetail();
+        if (recovery != null && task.error == null) s.append("\n").append(recovery);
         if (task.error != null) s.append("  ").append(task.error);
         return s.toString();
     }

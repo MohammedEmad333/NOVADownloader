@@ -286,6 +286,48 @@ public class DownloadService extends Service {
         public volatile State state = State.QUEUED;
         public volatile long done;
         volatile String hlsCheckpoint;
+        long hlsSavedAt;
+        volatile String interruptedStage;
+        private int previousPid;
+        private long previousSave;
+        private String exitHint;
+
+        static String describeExit(int reason) {
+            switch (reason) {
+                case android.app.ApplicationExitInfo.REASON_LOW_MEMORY: return "Low memory";
+                case android.app.ApplicationExitInfo.REASON_CRASH: return "App crash";
+                case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE: return "Native crash";
+                case android.app.ApplicationExitInfo.REASON_ANR: return "App unresponsive";
+                case android.app.ApplicationExitInfo.REASON_USER_REQUESTED: return "Stopped by user or system";
+                default: return null;
+            }
+        }
+
+        void readExitHint(Context context) {
+            if (Build.VERSION.SDK_INT < 30 || previousPid <= 0 || previousSave <= 0) return;
+            try {
+                android.app.ActivityManager manager = context.getSystemService(android.app.ActivityManager.class);
+                if (manager == null) return;
+                for (android.app.ApplicationExitInfo info :
+                        manager.getHistoricalProcessExitReasons(null, previousPid, 1)) {
+                    if (info.getTimestamp() >= previousSave && info.getPid() == previousPid
+                            && context.getPackageName().equals(info.getProcessName()))
+                        exitHint = describeExit(info.getReason());
+                }
+            } catch (RuntimeException unavailable) {
+                // Exit history is optional. Never block queue recovery on it.
+            }
+        }
+
+        String recoveryDetail() {
+            if (state != State.PAUSED) return null;
+            String prefix = exitHint == null ? "" : exitHint + " · ";
+            if (completedOutput != null && completedOutput.source == PublicationSource.PUBLIC_HLS)
+                return prefix + "Saving interrupted · Resume checks the MP4";
+            if (hlsCheckpoint != null) return prefix + "Resume checks saved segments before MP4 conversion";
+            if (hlsCount > 0) return prefix + hlsCompleted + "/" + hlsCount + " segments at last save";
+            return interruptedStage == null ? null : prefix + interruptedStage;
+        }
         volatile int hlsCompleted, hlsCount;
         volatile long hlsActivity;
         long hlsNotifyAt;
@@ -347,6 +389,12 @@ public class DownloadService extends Service {
             o.put("expectedAudioBytes", expectedAudioBytes);
             final CompletedOutput completed = completedOutput;
             if (completed != null) o.put("completedOutput", completed.toJson());
+            if (state.active()) {
+                o.put("workerPid", android.os.Process.myPid());
+                o.put("workerSavedAt", System.currentTimeMillis());
+            }
+            o.putOpt("exitHint", exitHint);
+            o.putOpt("interruptedStage", interruptedStage);
             o.put("state", state.name());
             o.putOpt("hlsCheckpoint", hlsCheckpoint);
             o.put("hlsCompleted", hlsCompleted);
@@ -383,6 +431,14 @@ public class DownloadService extends Service {
             // is exactly the pause invariant, so a killed transfer and a paused one are the
             // same situation and restore identically. Crash recovery comes free.
             t.state = saved.active() ? State.PAUSED : saved;
+            if (saved.active()) {
+                t.previousPid = o.optInt("workerPid", 0);
+                t.previousSave = o.optLong("workerSavedAt", 0);
+            } else {
+                t.exitHint = o.optString("exitHint", null);
+            }
+            t.interruptedStage = saved.active() ? "Interrupted during " + saved.label
+                    : o.optString("interruptedStage", null);
             return t;
         }
 
@@ -403,6 +459,11 @@ public class DownloadService extends Service {
 
         public String formatLabel() {
             return spec.label;
+        }
+
+        int displayedPercent() {
+            if (state == State.DONE) return 100;
+            return hlsCount > 0 ? Math.min(99, percent()) : percent();
         }
 
         public int percent() {
@@ -501,6 +562,7 @@ public class DownloadService extends Service {
                 final String contents = new QueueFileStore(
                         new File(context.getFilesDir(), QUEUE_FILE)).read();
                 final RestoredQueue restored = decodeQueue(new JSONArray(contents));
+                for (Task item : restored.tasks) item.readExitHint(context);
                 synchronized (TASKS) {
                     TASKS.clear();
                     TASKS.addAll(restored.tasks);
@@ -526,6 +588,10 @@ public class DownloadService extends Service {
     }
 
     static void save(final Context context) {
+        persistQueue(context);
+    }
+
+    private static boolean persistQueue(final Context context) {
         synchronized (IO_LOCK) {
             try {
                 final JSONArray array = new JSONArray();
@@ -534,9 +600,11 @@ public class DownloadService extends Service {
                 }
                 new QueueFileStore(new File(context.getFilesDir(), QUEUE_FILE))
                         .write(array.toString());
+                return true;
             } catch (final Exception e) {
                 // The last committed queue remains readable if a write fails.
                 android.util.Log.w("DownloadService", "Unable to save queue", e);
+                return false;
             }
         }
     }
@@ -772,6 +840,7 @@ public class DownloadService extends Service {
         if (task == null || task.state.finished()) return false;
         if (task.state == State.PAUSED) {
             task.pauseRequested = false;
+            task.exitHint = null;
             task.state = State.QUEUED;
             return true;
         }
@@ -804,6 +873,7 @@ public class DownloadService extends Service {
         task.cancelled = false;
         task.pauseRequested = false;
         task.videoUrl = null;
+        task.hlsCompleted = task.hlsCount = 0;
         task.audioUrl = null;
         task.expectedVideoBytes = -1;
         task.expectedAudioBytes = -1;
@@ -1201,7 +1271,9 @@ public class DownloadService extends Service {
             final CompletedOutput cached = task.completedOutput;
             if (cached == null || !cached.matches(cached.source.file(this, task))) {
                 task.completedOutput = null;
-                if (PublicHls.ready(this, task.id, task.hlsCheckpoint)) {
+                if (task.hlsCheckpoint != null) {
+                    if (!PublicHls.ready(this, task.id, task.hlsCheckpoint))
+                        throw new Net.UnsafeResume("Incomplete HLS checkpoint");
                     finishPublicHls(task, control);
                 } else {
                     task.hlsCheckpoint = null;
@@ -1281,7 +1353,8 @@ public class DownloadService extends Service {
         } finally {
             // Preserve a rejected partial or completed source until the user
             // explicitly chooses Retry. Cancel always retains deletion semantics.
-            final boolean retainCompleted = task.state == State.FAILED && task.completedOutput != null;
+            final boolean retainCompleted = task.state == State.FAILED && (task.completedOutput != null
+                    || task.hlsCheckpoint != null || PublicHls.hasParts(PublicHls.directory(this, task.id)));
             final boolean clean = !retainCompleted && !keepTempFilesAfter(task.state, preserveUnsafePartial);
             if (clean) task.completedOutput = null;
             save(this);
@@ -1509,13 +1582,19 @@ public class DownloadService extends Service {
         final File manifest = PublicHls.downloadChecked(this, task.id, task.videoUrl,
                 (bytes, network, complete, count) -> {
                     long now = SystemClock.elapsedRealtime();
+                    // The last worker can finish before local.m3u8 exists.
+                    // Publish the last count only once the queue is durable.
+                    if (count > 0 && complete == count) return;
                     task.recordHls(bytes, network, complete, count, now);
-                    if (now - task.hlsNotifyAt >= 1000 || complete == count) {
+                    if (complete > 0 && now - task.hlsSavedAt >= 10000) {
+                        task.hlsSavedAt = now;
+                        save(this);
+                    }
+                    if (now - task.hlsNotifyAt >= 1000) {
                         task.hlsNotifyAt = now;
                         update(task);
                     }
                 }, control, Pornhub.isPornhubUrl(task.pageUrl));
-        control.checkpoint();
         task.hlsCheckpoint = PublicHls.checkpoint(manifest);
         if (task.hlsCheckpoint == null) throw new IOException("Incomplete local HLS playlist");
         finishPublicHls(task, control);
@@ -1525,7 +1604,9 @@ public class DownloadService extends Service {
 
     private void finishPublicHls(Task task, Net.Control control) throws Exception {
         task.state = State.MERGING;
-        save(this);
+        task.hlsCompleted = task.hlsCount;
+        task.bytesPerSecond = 0;
+        if (!persistQueue(this)) throw new ConversionInterrupted();
         update(task);
         control.checkpoint();
         try {
@@ -1590,7 +1671,8 @@ public class DownloadService extends Service {
         task.total = -1;
         task.bytesPerSecond = 0;
         task.hlsCount = task.hlsCompleted = 0;
-        task.hlsActivity = task.hlsNotifyAt = 0;
+        task.hlsActivity = task.hlsNotifyAt = task.hlsSavedAt = 0;
+        task.interruptedStage = null;
         task.rateAt = 0;
         task.rateBytes = 0;
         update(task);
@@ -1633,6 +1715,7 @@ public class DownloadService extends Service {
         coverTemp(c, t).delete();
         TwitterHls.removeDirectory(c, t.id);
         t.hlsCheckpoint = null;
+        t.interruptedStage = null;
         PublicHls.removeDirectory(c, t.id);
     }
 
@@ -1766,7 +1849,7 @@ public class DownloadService extends Service {
         }
 
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID,
-                buildNotification(task.title, text.toString(), task.percent(), true, task));
+                buildNotification(task.title, text.toString(), task.displayedPercent(), true, task));
     }
 
     private static String formatEta(final long seconds) {

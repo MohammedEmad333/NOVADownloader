@@ -26,4 +26,43 @@ public class HlsProgressTest {
         assertEquals(100, task.percent());
         assertFalse(task.hlsStatus(20000).contains("Waiting for data"));
     }
+
+    @Test public void restoredConversionKeepsItsCheckpointAndReserves100ForSaved() throws Exception {
+        DownloadService.Task original = new DownloadService.Task("https://example.org/a.m3u8",
+                "Test", DownloadService.Spec.hls());
+        original.recordHls(1234, 1234, 345, 345, 1000);
+        original.state = DownloadService.State.MERGING;
+        original.hlsCheckpoint = "digest";
+        DownloadService.Task copy = DownloadService.Task.fromJson(original.toJson());
+        assertEquals(DownloadService.State.PAUSED, copy.state);
+        assertEquals("digest", copy.hlsCheckpoint);
+        assertEquals(99, copy.displayedPercent());
+        assertTrue(copy.recoveryDetail().contains("conversion"));
+        copy.state = DownloadService.State.SAVING;
+        assertEquals(99, copy.displayedPercent());
+        copy.state = DownloadService.State.DONE;
+        assertEquals(100, copy.displayedPercent());
+    }
+
+    @Test public void changedPlaylistCannotEraseExistingSegments() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("hls-recovery");
+        java.nio.file.Path part = dir.resolve("0344.ts");
+        try {
+            PublicHls.requireReplaceable(dir.toFile());
+            java.nio.file.Files.write(part, new byte[]{7});
+            assertThrows(Net.UnsafeResume.class, () -> PublicHls.requireReplaceable(dir.toFile()));
+            assertArrayEquals(new byte[]{7}, java.nio.file.Files.readAllBytes(part));
+        } finally {
+            java.nio.file.Files.deleteIfExists(part);
+            java.nio.file.Files.deleteIfExists(dir);
+        }
+    }
+
+    @Test public void exitHintsDoNotGuessUnknownCauses() {
+        assertNull(DownloadService.Task.describeExit(0));
+        assertEquals("Low memory", DownloadService.Task.describeExit(
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY));
+        assertEquals("App crash", DownloadService.Task.describeExit(
+                android.app.ApplicationExitInfo.REASON_CRASH));
+    }
 }

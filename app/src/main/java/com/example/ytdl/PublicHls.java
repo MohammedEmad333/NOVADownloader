@@ -321,6 +321,7 @@ final class PublicHls {
                 ? new String(Files.readAllBytes(fingerprint.toPath()), StandardCharsets.US_ASCII)
                 : "";
         if (!playlist.fingerprint.equals(old)) {
+            requireReplaceable(dir);
             clearFiles(dir);
             Files.write(fingerprint.toPath(),
                     playlist.fingerprint.getBytes(StandardCharsets.US_ASCII));
@@ -355,7 +356,7 @@ final class PublicHls {
             }
             ledger.record(i, segment.length(), cached, true);
         });
-        control.checkpoint();
+        // All writers have joined. Commit the local playlist before honoring a late pause.
         for (int i = 0; i < count; i++) {
             Segment item = playlist.segments.get(i);
             File segment = new File(dir, String.format(Locale.US, pattern, i));
@@ -659,6 +660,20 @@ final class PublicHls {
         if (available < incoming + STORAGE_RESERVE_BYTES) {
             throw new Net.StorageShortage("Not enough storage for HLS video");
         }
+    }
+
+    static boolean hasParts(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File file : files) {
+            if (file.isFile() && file.length() > 0
+                    && file.getName().matches("[0-9]{4}[.](ts|m4s)|local[.]m3u8")) return true;
+        }
+        return false;
+    }
+
+    static void requireReplaceable(File dir) throws Net.UnsafeResume {
+        if (hasParts(dir)) throw new Net.UnsafeResume("Changed HLS playlist");
     }
 
     private static void clearFiles(File dir) throws IOException {
