@@ -448,6 +448,9 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
   process a **finite, unencrypted MPEG-TS HLS** playlist available on
   `video.twimg.com`; it caches segments locally, then remuxes them to MP4
   without giving FFmpeg network access.
+- On Android 11 or newer, a restored paused entry can show the last known
+  process exit reason when Android supplies a matching record. The lookup
+  stays on the device. It cannot diagnose earlier versions without a saved PID.
 - After all public HLS segments arrive, NOVA saves a conversion checkpoint.
   Resume checks the local playlist and file lengths before requesting fresh links.
   MP4 assembly runs in a private worker process. If it stops, Resume retries
