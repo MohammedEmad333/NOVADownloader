@@ -6,7 +6,7 @@
 - A release is published only after the exact signed APK passes the [physical-device acceptance checklist](docs/PHYSICAL_DEVICE_ACCEPTANCE.md) and the [third-party distribution gates](THIRD_PARTY_NOTICES.md).
 
 The public release is [NOVA 2.3.0](https://github.com/MohammedEmad333/NOVADownloader/releases/tag/v2.3.0).
-Version 2.7.11 (code 48) downloads up to three public HLS segments concurrently and restores completed playlists for MP4 conversion. Version 2.7.10 checks direct MP4 availability before choosing HLS. Version 2.7.9 added recovery for public HLS downloads. Each playlist, initialization file and media segment gets up to three attempts for transient HTTP errors, socket failures, timeouts or EOF exceptions. Retries respect bounded Retry-After delays and pause or cancel requests during backoff. A failed segment restarts from scratch while completed segments remain cached. The signed v2.7.9 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
+Version 2.7.12 (code 49) reserves 100% for saved HLS files and protects cached segments on playlist changes. Version 2.7.11 downloads up to three public HLS segments concurrently and restores completed playlists for MP4 conversion. Version 2.7.10 checks direct MP4 availability before choosing HLS. Version 2.7.9 added recovery for public HLS downloads. Each playlist, initialization file and media segment gets up to three attempts for transient HTTP errors, socket failures, timeouts or EOF exceptions. Retries respect bounded Retry-After delays and pause or cancel requests during backoff. A failed segment restarts from scratch while completed segments remain cached. The signed v2.7.9 draft remains on its original build. See [signing and CI](docs/SIGNING_AND_CI.md),
 [third-party notices](THIRD_PARTY_NOTICES.md), [glossary](docs/GLOSSARY.md) and
 [architecture decisions](docs/adr/README.md).
 
@@ -452,10 +452,9 @@ or SoundCloud. Their names and trademarks belong to their respective owners.
   Resume checks the local playlist and file lengths before requesting fresh links.
   MP4 assembly runs in a private worker process. If it stops, Resume retries
   assembly when the checkpoint is intact. Cancel deletes the cached files.
-  Earlier versions did not save this checkpoint.
+  Versions before 2.7.11 did not save this checkpoint.
 - Partial segment cache survives pauses and restarts when the playlist fingerprint
-  remains unchanged. A changed playlist resets the segment cache rather
-  than appending bytes from a different source.
+  remains unchanged. A changed fingerprint with saved segments stops Resume and preserves the files. Explicit Retry clears the cache and starts a new transfer.
 - Protection: HTTPS and CDN hostname allowlist, no redirects to other hosts,
   bounded metadata and manifest sizes, maximum 512 segments, 64 MiB per
   segment and 1 GiB total. The playlist must be finite with ENDLIST.
