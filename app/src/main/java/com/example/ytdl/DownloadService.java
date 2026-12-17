@@ -286,6 +286,17 @@ public class DownloadService extends Service {
         public volatile State state = State.QUEUED;
         public volatile long done;
         volatile String hlsCheckpoint;
+        long hlsSavedAt;
+        volatile String interruptedStage;
+
+        String recoveryDetail() {
+            if (state != State.PAUSED) return null;
+            if (completedOutput != null && completedOutput.source == PublicationSource.PUBLIC_HLS)
+                return "Saving interrupted · Resume checks the MP4";
+            if (hlsCheckpoint != null) return "Resume checks saved segments before MP4 conversion";
+            if (hlsCount > 0) return hlsCompleted + "/" + hlsCount + " segments at last save";
+            return interruptedStage;
+        }
         volatile int hlsCompleted, hlsCount;
         volatile long hlsActivity;
         long hlsNotifyAt;
@@ -347,6 +358,7 @@ public class DownloadService extends Service {
             o.put("expectedAudioBytes", expectedAudioBytes);
             final CompletedOutput completed = completedOutput;
             if (completed != null) o.put("completedOutput", completed.toJson());
+            o.putOpt("interruptedStage", interruptedStage);
             o.put("state", state.name());
             o.putOpt("hlsCheckpoint", hlsCheckpoint);
             o.put("hlsCompleted", hlsCompleted);
@@ -383,6 +395,8 @@ public class DownloadService extends Service {
             // is exactly the pause invariant, so a killed transfer and a paused one are the
             // same situation and restore identically. Crash recovery comes free.
             t.state = saved.active() ? State.PAUSED : saved;
+            t.interruptedStage = saved.active() ? "Interrupted during " + saved.label
+                    : o.optString("interruptedStage", null);
             return t;
         }
 
@@ -403,6 +417,11 @@ public class DownloadService extends Service {
 
         public String formatLabel() {
             return spec.label;
+        }
+
+        int displayedPercent() {
+            if (state == State.DONE) return 100;
+            return hlsCount > 0 ? Math.min(99, percent()) : percent();
         }
 
         public int percent() {
@@ -526,6 +545,10 @@ public class DownloadService extends Service {
     }
 
     static void save(final Context context) {
+        persistQueue(context);
+    }
+
+    private static boolean persistQueue(final Context context) {
         synchronized (IO_LOCK) {
             try {
                 final JSONArray array = new JSONArray();
@@ -534,9 +557,11 @@ public class DownloadService extends Service {
                 }
                 new QueueFileStore(new File(context.getFilesDir(), QUEUE_FILE))
                         .write(array.toString());
+                return true;
             } catch (final Exception e) {
                 // The last committed queue remains readable if a write fails.
                 android.util.Log.w("DownloadService", "Unable to save queue", e);
+                return false;
             }
         }
     }
@@ -804,6 +829,7 @@ public class DownloadService extends Service {
         task.cancelled = false;
         task.pauseRequested = false;
         task.videoUrl = null;
+        task.hlsCompleted = task.hlsCount = 0;
         task.audioUrl = null;
         task.expectedVideoBytes = -1;
         task.expectedAudioBytes = -1;
@@ -1201,7 +1227,9 @@ public class DownloadService extends Service {
             final CompletedOutput cached = task.completedOutput;
             if (cached == null || !cached.matches(cached.source.file(this, task))) {
                 task.completedOutput = null;
-                if (PublicHls.ready(this, task.id, task.hlsCheckpoint)) {
+                if (task.hlsCheckpoint != null) {
+                    if (!PublicHls.ready(this, task.id, task.hlsCheckpoint))
+                        throw new Net.UnsafeResume("Incomplete HLS checkpoint");
                     finishPublicHls(task, control);
                 } else {
                     task.hlsCheckpoint = null;
@@ -1281,7 +1309,8 @@ public class DownloadService extends Service {
         } finally {
             // Preserve a rejected partial or completed source until the user
             // explicitly chooses Retry. Cancel always retains deletion semantics.
-            final boolean retainCompleted = task.state == State.FAILED && task.completedOutput != null;
+            final boolean retainCompleted = task.state == State.FAILED && (task.completedOutput != null
+                    || task.hlsCheckpoint != null || PublicHls.hasParts(PublicHls.directory(this, task.id)));
             final boolean clean = !retainCompleted && !keepTempFilesAfter(task.state, preserveUnsafePartial);
             if (clean) task.completedOutput = null;
             save(this);
@@ -1509,13 +1538,19 @@ public class DownloadService extends Service {
         final File manifest = PublicHls.downloadChecked(this, task.id, task.videoUrl,
                 (bytes, network, complete, count) -> {
                     long now = SystemClock.elapsedRealtime();
+                    // The last worker can finish before local.m3u8 exists.
+                    // Publish the last count only once the queue is durable.
+                    if (count > 0 && complete == count) return;
                     task.recordHls(bytes, network, complete, count, now);
-                    if (now - task.hlsNotifyAt >= 1000 || complete == count) {
+                    if (complete > 0 && now - task.hlsSavedAt >= 10000) {
+                        task.hlsSavedAt = now;
+                        save(this);
+                    }
+                    if (now - task.hlsNotifyAt >= 1000) {
                         task.hlsNotifyAt = now;
                         update(task);
                     }
                 }, control, Pornhub.isPornhubUrl(task.pageUrl));
-        control.checkpoint();
         task.hlsCheckpoint = PublicHls.checkpoint(manifest);
         if (task.hlsCheckpoint == null) throw new IOException("Incomplete local HLS playlist");
         finishPublicHls(task, control);
@@ -1525,7 +1560,9 @@ public class DownloadService extends Service {
 
     private void finishPublicHls(Task task, Net.Control control) throws Exception {
         task.state = State.MERGING;
-        save(this);
+        task.hlsCompleted = task.hlsCount;
+        task.bytesPerSecond = 0;
+        if (!persistQueue(this)) throw new ConversionInterrupted();
         update(task);
         control.checkpoint();
         try {
@@ -1590,7 +1627,8 @@ public class DownloadService extends Service {
         task.total = -1;
         task.bytesPerSecond = 0;
         task.hlsCount = task.hlsCompleted = 0;
-        task.hlsActivity = task.hlsNotifyAt = 0;
+        task.hlsActivity = task.hlsNotifyAt = task.hlsSavedAt = 0;
+        task.interruptedStage = null;
         task.rateAt = 0;
         task.rateBytes = 0;
         update(task);
@@ -1633,6 +1671,7 @@ public class DownloadService extends Service {
         coverTemp(c, t).delete();
         TwitterHls.removeDirectory(c, t.id);
         t.hlsCheckpoint = null;
+        t.interruptedStage = null;
         PublicHls.removeDirectory(c, t.id);
     }
 
@@ -1766,7 +1805,7 @@ public class DownloadService extends Service {
         }
 
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID,
-                buildNotification(task.title, text.toString(), task.percent(), true, task));
+                buildNotification(task.title, text.toString(), task.displayedPercent(), true, task));
     }
 
     private static String formatEta(final long seconds) {
