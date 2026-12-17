@@ -57,4 +57,12 @@ public class HlsProgressTest {
             java.nio.file.Files.deleteIfExists(dir);
         }
     }
+
+    @Test public void exitHintsDoNotGuessUnknownCauses() {
+        assertNull(DownloadService.Task.describeExit(0));
+        assertEquals("Low memory", DownloadService.Task.describeExit(
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY));
+        assertEquals("App crash", DownloadService.Task.describeExit(
+                android.app.ApplicationExitInfo.REASON_CRASH));
+    }
 }
